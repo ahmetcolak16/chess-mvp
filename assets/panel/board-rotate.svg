@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <g id="rotation-arrow">
+      <path d="M55.7 7.1 A43.2 43.2 0 0 1 78.4 82.5" fill="none" stroke="#fff" stroke-width="13.4"/>
+      <polygon points="66.4,65.7 96.5,94.2 61.4,99.6" fill="#fff" stroke="#fff" stroke-width=".4" stroke-linejoin="round"/>
+    </g>
+  </defs>
+  <use href="#rotation-arrow"/>
+  <use href="#rotation-arrow" transform="rotate(180 50 50)"/>
+</svg>

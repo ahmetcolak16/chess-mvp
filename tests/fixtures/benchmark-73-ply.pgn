@@ -1,0 +1,9 @@
+[Event "73-ply benchmark"]
+[Site "Local"]
+[Date "2026.09.18"]
+[Round "-"]
+[White "Benchmark White"]
+[Black "Benchmark Black"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7 11. Nbd2 Bb7 12. Bc2 Re8 13. g3 Bxe4 14. Kf1 Bf5 15. Rxe5 d5 16. Re6 Bd3+ 17. Bxd3 fxe6 18. Bc4 h5 19. Ne4 Nxe4 20. b4 Ndf6 21. Bxb5 Nd2+ 22. Bxd2 Rf8 23. Be2 Bxb4 24. Qb3 Bxc3 25. Re1 Bxd2 26. Rc1 Rf7 27. Nxd2 Kh7 28. Bxh5 Nxh5 29. Nb1 Rf6 30. Na3 Rxf2+ 31. Kxf2 g6 32. Rc3 g5 33. Qb2 Qf8+ 34. Ke3 Ng7 35. Qc2+ Kh6 36. Qc1 Qf2+ 37. Kxf2 *

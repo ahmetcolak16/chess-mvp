@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg-best" x1="18%" y1="10%" x2="82%" y2="92%">
+      <stop offset="0%" stop-color="#58AD5B"/>
+      <stop offset="52%" stop-color="#418A44"/>
+      <stop offset="100%" stop-color="#2C662F"/>
+    </linearGradient>
+    <linearGradient id="rim-best" x1="20%" y1="5%" x2="80%" y2="95%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.42"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="sheen-best" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34"/>
+      <stop offset="65%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.00"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="30" fill="url(#bg-best)"/>
+  <circle cx="32" cy="32" r="28.75" fill="none" stroke="url(#rim-best)" stroke-width="1.5"/>
+  <path d="M 10.251 15.008 A 27.6 27.6 0 0 1 53.749 15.008 A 33.8 33.8 0 0 0 10.251 15.008 Z" fill="url(#sheen-best)"/>
+  <g transform="translate(32.000 33.100)" opacity="0.18">
+    <path d="M 0.000 -16.005 Q 3.841 -3.841 16.005 0.000 Q 3.841 3.841 0.000 16.005 Q -3.841 3.841 -16.005 0.000 Q -3.841 -3.841 0.000 -16.005 Z" fill="#000000"/>
+  </g>
+  <g id="symbol" transform="translate(32.000 32.000)">
+    <path d="M 0.000 -16.005 Q 3.841 -3.841 16.005 0.000 Q 3.841 3.841 0.000 16.005 Q -3.841 3.841 -16.005 0.000 Q -3.841 -3.841 0.000 -16.005 Z" fill="#FFFFFF"/>
+  </g>
+</svg>

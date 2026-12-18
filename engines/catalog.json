@@ -1,0 +1,18 @@
+{
+  "stockfish-19": {
+    "name": "Stockfish 19",
+    "type": "native",
+    "path": "engines/stockfish-19/stockfish.exe",
+    "release": "https://github.com/official-stockfish/Stockfish/releases/tag/sf_19",
+    "license": "GPL-3.0"
+  },
+  "stockfish-19-lite": {
+    "name": "Stockfish 19 Lite",
+    "type": "node-wasm-single-thread",
+    "script": "engines/stockfish-19-lite/stockfish-19-lite-single.js",
+    "wasm": "engines/stockfish-19-lite/stockfish-19-lite-single.wasm",
+    "release": "https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.0",
+    "license": "GPL-3.0",
+    "requires": "Node.js"
+  }
+}

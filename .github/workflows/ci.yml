@@ -1,0 +1,317 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: '1'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+  PLAYWRIGHT_CLI_VERSION: '0.1.27'
+  COVERAGE_VERSION: '7.18.0'
+
+jobs:
+  python-tests:
+    name: Python tests & coverage (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+          cache: 'pip'
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install Python dependencies and coverage
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python --version
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt "coverage==$env:COVERAGE_VERSION"
+          python -m pip list
+
+      - name: Run Python test suite with line and branch coverage
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path 'ci-artifacts' | Out-Null
+          python -m coverage erase
+          $ErrorActionPreference = 'Continue'
+          python -m coverage run --branch --source=app,scripts -m pytest -q
+          $pytestExit = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          python -m coverage report --show-missing | Tee-Object -FilePath 'ci-artifacts/coverage-summary.txt'
+          python -m coverage json -o 'ci-artifacts/coverage.json'
+          if ($pytestExit -ne 0) {
+            Write-Error "Pytest failed with exit code $pytestExit."
+            exit $pytestExit
+          }
+
+      - name: Upload coverage report artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-coverage-report
+          path: |
+            ci-artifacts/coverage.json
+            ci-artifacts/coverage-summary.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  engines-and-playwright:
+    name: Engines UCI & Playwright regressions (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}\ms-playwright
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+          cache: 'pip'
+          cache-dependency-path: requirements.txt
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Install runtime Python dependencies
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python --version
+          node --version
+          npm --version
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Cache downloaded Stockfish engine files (private runner cache only)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            engines/stockfish-19/stockfish.exe
+            engines/stockfish-19-lite/stockfish-19-lite-single.js
+            engines/stockfish-19-lite/stockfish-19-lite-single.wasm
+            engines/LICENSE-Stockfish.txt
+            engines/LICENSE-Stockfish-js.txt
+          key: engines-${{ runner.os }}-${{ hashFiles('install-engines.ps1') }}
+
+      - name: Install and SHA-256 verify Stockfish 19 and Stockfish 19 Lite
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\install-engines.ps1
+
+      - name: Check CPU compatibility and verify UCI communication for both engines
+        timeout-minutes: 3
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-CimInstance Win32_Processor |
+            Select-Object Name, Manufacturer, NumberOfCores, NumberOfLogicalProcessors |
+            Format-List
+          @'
+          import chess
+          import chess.engine
+          import app
+
+          for engine_id in ("stockfish-19", "stockfish-19-lite"):
+              available, reason = app.engine_available(engine_id)
+              if not available:
+                  raise SystemExit(f"{engine_id} unavailable: {reason}")
+              engine = app.create_engine(engine_id)
+              try:
+                  name = engine.id.get("name", "")
+                  info = engine.analyse(chess.Board(), chess.engine.Limit(nodes=1000))
+                  pv = info.get("pv") or []
+                  if not pv:
+                      raise SystemExit(f"{engine_id} returned empty PV during UCI smoke test.")
+                  print(f"OK {engine_id}: id='{name}', best={pv[0].uci()}, score={info.get('score')}")
+              finally:
+                  app.quit_engine(engine)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Cache Playwright Chromium browser
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\ms-playwright
+          key: playwright-browsers-${{ runner.os }}-cli-${{ env.PLAYWRIGHT_CLI_VERSION }}
+
+      - name: Install pinned Playwright CLI and Chromium
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm install --global "@playwright/cli@$env:PLAYWRIGHT_CLI_VERSION"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          playwright-cli --version
+          playwright-cli install-browser chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Start server and wait until ready
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path 'ci-logs' | Out-Null
+          $stdoutLog = Join-Path (Get-Location) 'ci-logs/server.stdout.log'
+          $stderrLog = Join-Path (Get-Location) 'ci-logs/server.stderr.log'
+          $pidFile = Join-Path (Get-Location) 'ci-logs/server.pid'
+          $proc = Start-Process -FilePath 'python' -ArgumentList 'app.py' `
+            -WorkingDirectory (Get-Location) `
+            -RedirectStandardOutput $stdoutLog `
+            -RedirectStandardError $stderrLog `
+            -NoNewWindow -PassThru
+          Set-Content -LiteralPath $pidFile -Value $proc.Id -Encoding ASCII
+
+          $deadline = (Get-Date).AddSeconds(60)
+          $ready = $false
+          while ((Get-Date) -lt $deadline) {
+            $proc.Refresh()
+            if ($proc.HasExited) {
+              Write-Host 'Server exited prematurely. Logs:'
+              if (Test-Path $stdoutLog) { Get-Content $stdoutLog }
+              if (Test-Path $stderrLog) { Get-Content $stderrLog }
+              throw "app.py exited early with code $($proc.ExitCode)."
+            }
+            try {
+              $resp = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/status' -TimeoutSec 2
+              if ($resp -and $resp.engineId) {
+                Write-Host "Server ready (PID $($proc.Id), engine=$($resp.engineId), name=$($resp.name))."
+                $ready = $true
+                break
+              }
+            } catch {
+              Start-Sleep -Milliseconds 500
+            }
+          }
+          if (-not $ready) {
+            Write-Host 'Timed out waiting for server. Logs:'
+            if (Test-Path $stdoutLog) { Get-Content $stdoutLog }
+            if (Test-Path $stderrLog) { Get-Content $stderrLog }
+            throw 'Server did not become ready on http://127.0.0.1:8765/api/status within 60 seconds.'
+          }
+
+      - name: Run 6 Playwright browser regression suites
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $session = 'chess-ci'
+          $suites = @(
+            'tests/playwright/http-cache-optimization-regression.js',
+            'tests/playwright/drag-subsystem-regression.js',
+            'tests/playwright/click-selection-regression.js',
+            'tests/playwright/board-interactions-regression.js',
+            'tests/playwright/engine-scheduling-regression.js',
+            'tests/playwright/right-panel-regression.js'
+          )
+          $failed = $false
+          try {
+            playwright-cli "-s=$session" open 'http://127.0.0.1:8765' | Tee-Object -FilePath 'ci-logs/playwright-open.log'
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to open browser session.' }
+            foreach ($suite in $suites) {
+              $logName = [System.IO.Path]::GetFileNameWithoutExtension($suite) + '.log'
+              $logPath = Join-Path 'ci-logs' $logName
+              Write-Host "=== Running $suite ==="
+              playwright-cli "-s=$session" reload | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw "Failed to reload before $suite" }
+              $ErrorActionPreference = 'Continue'
+              $output = @(playwright-cli "-s=$session" run-code --filename $suite 2>&1)
+              $exitCode = $LASTEXITCODE
+              $ErrorActionPreference = 'Stop'
+              $output | ForEach-Object { "$_" } | Tee-Object -FilePath $logPath
+              if ($exitCode -ne 0) {
+                $failed = $true
+                $consoleLog = Join-Path 'ci-logs' ([System.IO.Path]::GetFileNameWithoutExtension($suite) + '-console.log')
+                $ErrorActionPreference = 'Continue'
+                playwright-cli "-s=$session" console error 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $consoleLog
+                $ErrorActionPreference = 'Stop'
+                throw "Playwright regression suite failed: $suite (exit code $exitCode)"
+              }
+              if ($output -match '### Error') {
+                $failed = $true
+                $consoleLog = Join-Path 'ci-logs' ([System.IO.Path]::GetFileNameWithoutExtension($suite) + '-console.log')
+                $ErrorActionPreference = 'Continue'
+                playwright-cli "-s=$session" console error 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $consoleLog
+                $ErrorActionPreference = 'Stop'
+                throw "Playwright regression suite reported an error: $suite"
+              }
+            }
+          }
+          finally {
+            playwright-cli "-s=$session" close 2>&1 | Out-Null
+            if ($failed) {
+              Write-Host 'Playwright run failed; diagnostic logs saved to ci-logs/.'
+            }
+          }
+
+      - name: Upload Playwright diagnostic logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-failure-logs
+          path: ci-logs/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Stop server, browser, and engine processes
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Continue'
+          playwright-cli kill-all 2>&1 | Out-Null
+
+          $pidFile = Join-Path (Get-Location) 'ci-logs/server.pid'
+          if (Test-Path -LiteralPath $pidFile) {
+            $rawPid = Get-Content -LiteralPath $pidFile -ErrorAction SilentlyContinue | Select-Object -First 1
+            $serverPid = if ($rawPid) { $rawPid.Trim() } else { '' }
+            if ($serverPid -match '^\d+$') {
+              & "$env:SystemRoot\System32\taskkill.exe" /PID $serverPid /T /F 2>&1 | Out-Null
+              Write-Host "Terminated server process tree (PID $serverPid)."
+            }
+          }
+
+          .\stop-servers.ps1
+
+          $lingeringEngines = Get-Process -Name 'stockfish*' -ErrorAction SilentlyContinue
+          if ($lingeringEngines) {
+            $lingeringEngines | Stop-Process -Force -ErrorAction SilentlyContinue
+            Write-Host "Stopped $($lingeringEngines.Count) lingering stockfish process(es)."
+          }
+
+          $stillListening = Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue
+          if ($stillListening) {
+            Write-Warning 'Port 8765 is still listening after cleanup.'
+          } else {
+            Write-Host 'Cleanup complete: port 8765 closed and no stockfish processes running.'
+          }

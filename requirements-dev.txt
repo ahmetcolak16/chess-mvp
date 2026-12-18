@@ -1,0 +1,7 @@
+# Development, testing, and procedural asset-generation dependencies
+# Python requirement: >=3.11 for asset generation (Pillow 13.0.0 and NumPy 2.4.4); runtime requires >=3.8
+# Non-Python system tool required for scripts/generate_sounds.py: FFmpeg (verified with 8.1.1)
+-r requirements.txt
+pytest==9.2.0
+Pillow==13.0.0
+numpy==2.4.4

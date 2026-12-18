@@ -1,0 +1,3901 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local Chess Analysis</title>
+<style>
+    :root {
+        --forest: oklch(.24 .05 145);
+        --forest-deep: oklch(.18 .035 145);
+        --panel: oklch(.285 .045 145);
+        --panel-line: oklch(.43 .045 145);
+        --paper: oklch(.94 .04 78);
+        --wood-light: oklch(.78 .09 76);
+        --wood-dark: oklch(.47 .08 58);
+        --ink: oklch(.97 .012 105);
+        --muted: oklch(.76 .025 135);
+        --accent: oklch(.72 .14 116);
+        --selection: oklch(.77 .16 89);
+        --danger: oklch(.72 .15 28)
+    }
+
+    * {
+        box-sizing: border-box
+    }
+
+    html,
+    body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden
+    }
+
+    body {
+        margin: 0;
+        background: #245B36;
+        background-image: url("/assets/grain.png");
+        background-repeat: repeat;
+        background-size: 256px 256px;
+        color: var(--ink);
+        font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif
+    }
+
+    button,
+    input,
+    textarea,
+    select {
+        font: inherit
+    }
+
+    button {
+        min-height: 32px;
+        cursor: pointer;
+        border: 1px solid var(--panel-line);
+        border-radius: 3px;
+        padding: 6px 8px;
+        background: oklch(.33 .04 145);
+        color: var(--ink);
+        font-size: 12px;
+        font-weight: 650
+    }
+
+    button:hover:not(:disabled):not(.square) {
+        background-color: oklch(.39 .045 145)
+    }
+
+    button:active:not(:disabled):not(.square) {
+        background-color: oklch(.29 .04 145)
+    }
+
+    button:disabled {
+        opacity: .42;
+        cursor: default
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    select:focus-visible,
+    summary:focus-visible {
+        outline: 2px solid var(--selection);
+        outline-offset: 2px
+    }
+
+    button.square:focus-visible {
+        outline: none;
+        outline-offset: 0
+    }
+
+    input,
+    textarea,
+    select {
+        min-height: 32px;
+        border: 1px solid var(--panel-line);
+        border-radius: 3px;
+        background: oklch(.22 .03 145);
+        color: var(--ink);
+        padding: 6px 8px
+    }
+
+    textarea {
+        width: 100%;
+        height: 80px;
+        resize: vertical
+    }
+
+    summary {
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--muted)
+    }
+
+    .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0
+    }
+
+    .app {
+        height: 100dvh;
+        padding: 14px;
+        display: grid;
+        grid-template-columns: minmax(440px, 1fr) clamp(360px, 33vw, 520px);
+        gap: 14px;
+        overflow: hidden
+    }
+
+    .board-side {
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        container-type: inline-size
+    }
+
+    .board-frame {
+        position: relative;
+        height: min(calc(100dvh - 28px), calc(100vw - 420px));
+        max-width: 100%;
+        aspect-ratio: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: oklch(.16 .025 145);
+        box-shadow: 0 4px 8px oklch(.05 .02 145/.32)
+    }
+
+    .board-box {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        border-radius: 2px;
+        overflow: hidden
+    }
+
+    .board-annotations {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 20
+    }
+
+    #board {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        grid-template-rows: repeat(8, 1fr)
+    }
+
+    .square {
+        --wood-texture: url('/assets/wood/white-maple.jpg');
+        --wood-rotation: 90deg;
+        position: relative;
+        aspect-ratio: 1;
+        border: 0;
+        border-radius: 0;
+        padding: 0;
+        cursor: default;
+        font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", serif;
+        font-size: clamp(25px, 5.25vw, 70px);
+        line-height: 1;
+        color: #15130e;
+        background-color: var(--wood-light);
+        text-shadow: 0 1px 0 oklch(1 0 0/.38)
+    }
+
+    .wood-surface {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        background-image: linear-gradient(var(--wood-overlay, transparent), var(--wood-overlay, transparent)), var(--wood-texture);
+        background-size: 100% 100%, var(--wood-scale, 400%) var(--wood-scale, 400%);
+        background-position: center, var(--wood-x, 50%) var(--wood-y, 50%);
+        background-repeat: no-repeat;
+        transform: rotate(var(--wood-rotation));
+    }
+
+    .square[data-piece] {
+        cursor: grab
+    }
+
+    .square[data-piece]:active,
+    .square[data-piece].drag-holding {
+        cursor: grabbing
+    }
+
+    html.dragging-piece,
+    html.dragging-piece * {
+        cursor: grabbing !important
+    }
+
+    .square.dark {
+        --wood-texture: url('/assets/wood/walnut.jpg');
+        --wood-rotation: 0deg;
+        background-color: var(--wood-dark)
+    }
+
+    .square.last-move,
+    .square.selected,
+    .square.drag-holding {
+        --wood-overlay: hsl(106 18% 59% / .65);
+        background-color: hsl(106, 18%, 59%)
+    }
+
+    .square.dark.last-move,
+    .square.dark.selected,
+    .square.dark.drag-holding {
+        --wood-overlay: hsl(114 15% 37% / .70);
+        background-color: hsl(114, 15%, 37%)
+    }
+
+    .square.last-move.last-move-target {
+        --wood-overlay: color-mix(in srgb, var(--move-highlight, hsl(106, 18%, 59%)) 70%, transparent);
+        background-color: var(--move-highlight, hsl(106, 18%, 59%))
+    }
+
+    .square.dark.last-move.last-move-target {
+        --wood-overlay: color-mix(in srgb, var(--move-highlight, hsl(114, 15%, 37%)) 75%, transparent);
+        background-color: var(--move-highlight, hsl(114, 15%, 37%))
+    }
+
+    .square.last-move.has-badge {
+        --wood-overlay: color-mix(in srgb, var(--move-highlight, hsl(106, 18%, 59%)) 70%, transparent);
+        background-color: var(--move-highlight, hsl(106, 18%, 59%))
+    }
+
+    .square.dark.last-move.has-badge {
+        --wood-overlay: color-mix(in srgb, var(--move-highlight, hsl(106, 18%, 59%)) 75%, transparent);
+        background-color: color-mix(in srgb, var(--move-highlight, hsl(106, 18%, 59%)) 82%, #000 18%)
+    }
+
+    .square.legal:after {
+        content: "";
+        position: absolute;
+        right: 38%;
+        bottom: 38%;
+        width: 24%;
+        height: 24%;
+        border-radius: 50%;
+        background: oklch(.2 .04 145/.64)
+    }
+
+    .square.legal[data-piece]::after {
+        top: 0;
+        left: 0;
+        right: auto;
+        bottom: auto;
+        width: 100%;
+        height: 100%;
+        z-index: 1;
+        background: radial-gradient(circle closest-side, transparent 0 80%, #00000033 84% 100%)
+    }
+
+    .coord {
+        position: absolute;
+        font: 700 clamp(12px, 4cqw, 18px) system-ui;
+        line-height: 1;
+        color: oklch(.23 .04 64/.78);
+        pointer-events: none
+    }
+
+    .coord.rank {
+        left: 4px;
+        top: 3px
+    }
+
+    .coord.file {
+        right: 6px;
+        bottom: 6px
+    }
+
+    .coord.dark-square {
+        color: oklch(.93 .04 75/.84);
+    }
+
+    .board-coordinates {
+        position: absolute;
+        z-index: 5;
+        inset: 0;
+        pointer-events: none;
+    }
+
+    .rank-coordinates,
+    .file-coordinates {
+        position: absolute;
+        display: grid;
+    }
+
+    .rank-coordinates {
+        inset: 0 auto 0 0;
+        width: 32px;
+        grid-template-rows: repeat(8, 1fr);
+    }
+
+    .file-coordinates {
+        inset: auto 0 0;
+        height: 32px;
+        grid-template-columns: repeat(8, 1fr);
+    }
+
+    .board-coordinates .coord {
+        position: relative;
+    }
+
+    .board-coordinates .coord.rank {
+        left: 4px;
+        top: 3px;
+        align-self: start;
+        justify-self: start;
+    }
+
+    .board-coordinates .coord.file {
+        right: 6px;
+        bottom: 6px;
+        align-self: end;
+        justify-self: end;
+    }
+
+    .dark .coord {
+        color: oklch(.93 .04 75/.84)
+    }
+
+    .square[data-piece] {
+        text-shadow: none
+    }
+
+    .square[data-piece]::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-repeat: no-repeat;
+        background-position: center center;
+        background-size: 95% 95%;
+        transform: translate(calc(var(--piece-offset-x, 0%) + var(--slide-x, 0%)), calc(var(--piece-offset-y, 0%) + var(--slide-y, 0%)));
+        pointer-events: none;
+        z-index: 2
+    }
+
+    .square.sliding::before {
+        transition: transform 200ms cubic-bezier(0, 0, .2, 1);
+        z-index: 10
+    }
+
+    .square[data-piece="K"]::before {
+        background-image: url("pieces/cburnett/wK.svg")
+    }
+
+    .square[data-piece="Q"]::before {
+        background-image: url("pieces/cburnett/wQ.svg")
+    }
+
+    .square[data-piece="R"]::before {
+        background-image: url("pieces/cburnett/wR.svg")
+    }
+
+    .square[data-piece="B"]::before {
+        background-image: url("pieces/cburnett/wB.svg")
+    }
+
+    .square[data-piece="N"]::before {
+        background-image: url("pieces/cburnett/wN.svg")
+    }
+
+    .square[data-piece="P"]::before {
+        background-image: url("pieces/cburnett/wP.svg")
+    }
+
+    .square[data-piece="k"]::before {
+        background-image: url("pieces/cburnett/bK.svg")
+    }
+
+    .square[data-piece="q"]::before {
+        background-image: url("pieces/cburnett/bQ.svg")
+    }
+
+    .square[data-piece="r"]::before {
+        background-image: url("pieces/cburnett/bR.svg")
+    }
+
+    .square[data-piece="b"]::before {
+        background-image: url("pieces/cburnett/bB.svg")
+    }
+
+    .square[data-piece="n"]::before {
+        background-image: url("pieces/cburnett/bN.svg")
+    }
+
+    .square[data-piece="p"]::before {
+        background-image: url("pieces/cburnett/bP.svg")
+    }
+
+    .panel {
+        min-width: 0;
+        min-height: 0;
+        height: 100%;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto minmax(160px, 1fr) auto auto;
+        border: 1px solid var(--panel-line);
+        border-radius: 2px;
+        background: oklch(.27 .036 145);
+        overflow: auto
+    }
+
+    .panel-header {
+        min-height: 40px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--panel-line);
+        display: flex;
+        align-items: center
+    }
+
+    .title-row {
+        width: 100%;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px
+    }
+
+    .title-row h1 {
+        margin: 0;
+        font-size: 15px;
+        line-height: 1.2;
+        letter-spacing: 0
+    }
+
+    .engine {
+        max-width: 65%;
+        color: var(--muted);
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis
+    }
+
+    .section-label {
+        min-height: 28px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 12px;
+        border-bottom: 1px solid oklch(.43 .045 145/.55);
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 700
+    }
+
+    .section-label #counter {
+        font-variant-numeric: tabular-nums
+    }
+
+    .analysis-section {
+        border-top: 1px solid var(--panel-line);
+        border-bottom: 1px solid var(--panel-line)
+    }
+
+    .evaluation-block {
+        min-height: 64px;
+        padding: 8px 12px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 4px 12px
+    }
+
+    .eval-row {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px
+    }
+
+    .eval-label {
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 700
+    }
+
+    #best,
+    #pv {
+        margin: 0
+    }
+
+    #depth {
+        margin: 0;
+        max-width: 190px;
+        text-align: right;
+        font-size: 11px;
+        color: var(--muted)
+    }
+
+    #analysis-status {
+        grid-column: 1/-1;
+        min-height: 0;
+        color: var(--accent);
+        font-size: 11px
+    }
+
+    .pv-block {
+        border-top: 1px solid var(--panel-line)
+    }
+
+    .pv-lines {
+        font-family: SFMono-Regular, Consolas, monospace;
+        font-size: 13px;
+        color: var(--muted)
+    }
+
+    .pv-empty,
+    .pv-line {
+        min-height: 28px;
+        padding: 4px 12px;
+        display: flex;
+        align-items: center
+    }
+
+    .pv-empty {
+        font-size: 12px
+    }
+
+    .pv-line {
+        display: grid;
+        grid-template-columns: 20px 52px minmax(0, 1fr);
+        border-top: 1px solid oklch(.43 .045 145/.35)
+    }
+
+    .pv-line:first-child {
+        border-top: 0
+    }
+
+    .pv-rank {
+        font-size: 11px;
+        color: oklch(.67 .025 135)
+    }
+
+    .pv-eval {
+        font-weight: 650;
+        font-variant-numeric: tabular-nums;
+        color: var(--ink)
+    }
+
+    .pv-text {
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis
+    }
+
+    .move-section {
+        min-width: 0;
+        max-width: 100%;
+        min-height: 160px;
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr)
+    }
+
+    #moves {
+        min-width: 0;
+        max-width: 100%;
+        min-height: 0;
+        overflow-y: auto;
+        background: oklch(.235 .027 145)
+    }
+
+    .move-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        border-bottom: 1px solid oklch(.43 .045 145/.35)
+    }
+
+    .move-cell {
+        min-width: 0
+    }
+
+    .move-cell.white {
+        grid-column: 1;
+        grid-row: 1;
+        border-right: 1px solid oklch(.43 .045 145/.35)
+    }
+
+    .move-cell.black {
+        grid-column: 2;
+        grid-row: 1
+    }
+
+    .move-cell>button {
+        width: 100%;
+        min-width: 0;
+        min-height: 30px;
+        border: 0;
+        border-radius: 0;
+        padding: 4px 8px;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        text-align: left;
+        overflow: hidden;
+        white-space: nowrap;
+        background: transparent;
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 650
+    }
+
+    .move-cell>button:hover {
+        background: oklch(.32 .035 145)
+    }
+
+    .move-cell>button.active {
+        background: oklch(.43 .075 137);
+        color: white
+    }
+
+    .move-cell.empty {
+        min-height: 30px
+    }
+
+    .variation-host {
+        grid-row: 2;
+        min-width: 0;
+        border-top: 1px solid oklch(.43 .045 145/.25)
+    }
+
+    .variation-host.white {
+        grid-column: 1;
+        border-right: 1px solid oklch(.43 .045 145/.35)
+    }
+
+    .variation-host.black {
+        grid-column: 2
+    }
+
+    .variation-host:empty {
+        display: none
+    }
+
+    .variation-root {
+        border-bottom: 1px solid oklch(.43 .045 145/.35)
+    }
+
+    .variation-line {
+        min-height: 24px;
+        padding: 2px 8px;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 4px;
+        color: var(--muted);
+        font-size: 12px
+    }
+
+    .variation-line button {
+        min-height: 24px;
+        border: 0;
+        border-radius: 0;
+        padding: 2px 4px;
+        background: transparent;
+        color: inherit;
+        font-size: 12px;
+        font-weight: 600
+    }
+
+    .variation-line button:hover {
+        background: oklch(.32 .035 145)
+    }
+
+    .variation-line button.active {
+        background: oklch(.43 .075 137);
+        color: white
+    }
+
+    .move-main {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis
+    }
+
+    .panel-footer {
+        min-height: 76px;
+        padding: 8px 12px;
+        border-top: 1px solid var(--panel-line)
+    }
+
+    .nav-row {
+        height: 32px;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 4px
+    }
+
+    .nav-row button {
+        min-height: 32px;
+        padding: 4px;
+        font-size: 14px
+    }
+
+    .variation-row {
+        min-height: 28px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 4px
+    }
+
+    .variation-row #mode {
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 700
+    }
+
+    .variation-row #return {
+        min-height: 24px;
+        margin-left: auto;
+        padding: 2px 8px
+    }
+
+    .utility-section {
+        min-height: 72px;
+        border-top: 1px solid var(--panel-line);
+        background: oklch(.255 .032 145)
+    }
+
+    .utility-actions {
+        min-height: 40px;
+        padding: 4px 12px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: start;
+        gap: 4px 8px
+    }
+
+    .utility-actions #game {
+        grid-column: 1;
+        grid-row: 1;
+        justify-self: start;
+        background: oklch(.67 .12 116);
+        border-color: oklch(.67 .12 116);
+        color: oklch(.2 .05 120)
+    }
+
+    .tools {
+        grid-column: 2;
+        grid-row: 1;
+        min-width: 88px
+    }
+
+    .tools[open] {
+        grid-column: 1/-1
+    }
+
+    .tools>summary {
+        min-height: 32px;
+        padding: 7px 8px;
+        text-align: right;
+        list-style-position: inside
+    }
+
+    .tools[open]>summary {
+        width: max-content;
+        margin-left: auto
+    }
+
+    .tools-content {
+        max-height: min(28vh, 240px);
+        margin-top: 4px;
+        padding-top: 8px;
+        border-top: 1px solid var(--panel-line);
+        overflow-y: auto
+    }
+
+    .tool-group+.tool-group {
+        margin-top: 16px;
+        padding-top: 8px;
+        border-top: 1px solid oklch(.43 .045 145/.55)
+    }
+
+    .tool-label {
+        display: block;
+        margin-bottom: 4px;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 700
+    }
+
+    .pgn-actions {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px;
+        margin-bottom: 8px
+    }
+
+    .pgn-actions #file {
+        min-width: 0;
+        width: 100%;
+        padding: 4px
+    }
+
+    .pgn-load {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 4px
+    }
+
+    .classification {
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 8px;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.4
+    }
+
+    .classification-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap
+    }
+
+    .utility-selectors {
+        min-height: 32px;
+        padding: 4px 12px;
+        border-top: 1px solid oklch(.43 .045 145/.55);
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 16px
+    }
+
+    .promotion {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--muted);
+        font-size: 12px
+    }
+
+    .promotion select {
+        min-height: 24px;
+        padding: 2px 4px
+    }
+
+    .error {
+        padding: 4px 12px;
+        border-top: 1px solid oklch(.43 .045 145/.55);
+        color: var(--danger);
+        font-size: 12px
+    }
+
+    .error:empty {
+        display: none
+    }
+
+    .panel {
+        grid-template-rows: auto auto minmax(188px, 1fr) auto auto
+    }
+
+    .move-section {
+        min-height: 188px
+    }
+
+    #moves {
+        min-height: 160px
+    }
+
+    @media(max-width:850px) {
+
+        html,
+        body {
+            overflow: auto
+        }
+
+        .app {
+            height: auto;
+            min-height: 100dvh;
+            padding-inline: 6px;
+            grid-template-columns: 1fr;
+            overflow: visible
+        }
+
+        .board-side {
+            min-height: min(calc(100vw + 2px), calc(100dvh - 28px), 688px)
+        }
+
+        .board-frame {
+            height: min(78vw, 560px)
+        }
+
+        .panel {
+            height: min(720px, 92dvh);
+            min-height: 560px
+        }
+
+        .tools-content {
+            max-height: 200px
+        }
+    }
+
+        @media(prefers-reduced-motion:reduce) {
+        * {
+            scroll-behavior: auto !important
+        }
+
+        .board-control-button {
+            transition: none;
+        }
+
+        #tools-panel .engine-choice {
+            transition: none;
+        }
+    }
+
+    .board-stage {
+        --eval-bar-width: 36px;
+        --board-gutter: calc(var(--eval-bar-width) + 58px);
+        --player-row-height: 48px;
+        --board-row-gap: 12px;
+        --player-space: calc(2 * (var(--player-row-height) + var(--board-row-gap)));
+        --board-size: max(0px, min(700px, calc(100dvh - 28px - var(--player-space)), calc(100cqw - var(--board-gutter))));
+        width: calc(var(--board-size) + var(--board-gutter));
+        height: calc(var(--board-size) + var(--player-space));
+        max-width: 100%;
+        max-height: calc(100dvh - 28px);
+        display: grid;
+        grid-template-columns: var(--eval-bar-width) var(--board-size);
+        grid-template-rows: var(--player-row-height) var(--board-size) var(--player-row-height);
+        column-gap: 10px;
+        row-gap: var(--board-row-gap);
+        align-items: stretch;
+        justify-content: start;
+        overflow: visible
+    }
+
+    .board-controls {
+        position: absolute;
+        z-index: 35;
+        left: calc(100% + 5px);
+        top: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        width: 42px;
+    }
+
+    .board-control-button {
+        width: 42px;
+        height: 42px;
+        min-height: 42px;
+        padding: 0;
+        display: grid;
+        grid-template: 100% / 100%;
+        place-items: center;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: rgba(255, 255, 255, .94);
+        cursor: pointer;
+        transition: opacity 150ms ease-out;
+    }
+
+    .board-control-button:hover {
+        opacity: .76;
+    }
+
+    .board-controls .board-control-button:hover:not(:disabled) {
+        background-color: transparent;
+        opacity: 1;
+    }
+
+    .board-control-button:focus-visible {
+        outline: 2px solid rgba(229, 228, 226, .85);
+        outline-offset: 2px;
+    }
+
+    .board-settings-icon {
+        width: 43.2px;
+        height: 43.2px;
+        object-fit: contain;
+        filter: brightness(0) invert(1);
+    }
+
+    .board-flip-icon {
+        display: block;
+        width: 28px;
+        height: 28px;
+        object-fit: contain;
+        filter: brightness(0) saturate(100%) invert(100%);
+        opacity: 1;
+    }
+
+    .player-info {
+        min-width: 0;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 4px 7px;
+        border-radius: 9px;
+        color: rgba(255, 255, 255, .94);
+        background: transparent;
+    }
+
+    .player-info.black {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    .player-info.white {
+        grid-column: 2;
+        grid-row: 3;
+    }
+
+    .board-stage.flipped .player-info.black {
+        grid-row: 3;
+    }
+
+    .board-stage.flipped .player-info.white {
+        grid-row: 1;
+    }
+
+    .player-avatar {
+        width: 40px;
+        height: 40px;
+        flex: 0 0 40px;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        border-radius: 2px;
+        background: #d9d9d9;
+    }
+
+    .player-avatar svg {
+        width: 28px;
+        height: 28px;
+        fill: #343a35;
+    }
+
+    .player-info.black .player-avatar {
+        background: #292929;
+    }
+
+    .player-info.black .player-avatar svg {
+        fill: #000;
+    }
+
+    .player-info.white .player-avatar svg {
+        fill: #fff;
+    }
+
+    .player-avatar img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .player-info .player-avatar.has-photo {
+        background: transparent;
+    }
+
+    .player-avatar > [hidden] {
+        display: none;
+    }
+
+    .player-name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.2;
+    }
+
+    .player-identity {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        min-width: 0;
+        align-self: flex-start;
+        margin-top: 2px;
+    }
+
+    .player-rating {
+        flex: 0 0 auto;
+        color: rgba(255, 255, 255, .68);
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.2;
+        white-space: nowrap;
+    }
+
+    .player-rating[hidden] {
+        display: none;
+    }
+
+    .eval-bar-wrap {
+        grid-column: 1;
+        grid-row: 2;
+        position: relative;
+        width: 100%;
+        height: 100%;
+        z-index: 30;
+    }
+
+    .eval-bar {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        border-radius: 2px;
+        background: oklch(.18 .025 145);
+        box-shadow: 0 4px 8px oklch(.05 .02 145/.32)
+    }
+
+    .eval-bar-hover-value {
+        position: absolute;
+        z-index: 2;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%) scale(1.25);
+        padding: 3px 6px;
+        border-radius: 5px;
+        background: #fff;
+        color: oklch(.16 .03 145);
+        font: 800 16px/1.1 system-ui, -apple-system, sans-serif;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        pointer-events: none;
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 120ms ease-out;
+    }
+
+    .eval-bar-wrap:hover .eval-bar-hover-value {
+        opacity: 1;
+        visibility: visible;
+    }
+
+    .eval-bar-hover-value.black-advantage {
+        background: #000;
+        color: #fff;
+    }
+
+    .eval-bar-white,
+    .eval-bar-black {
+        position: absolute;
+        left: 0;
+        width: 100%;
+        transition: height .18s ease
+    }
+
+    .eval-bar-white {
+        bottom: 0;
+        background: oklch(.94 .012 100)
+    }
+
+    .eval-bar-black {
+        top: 0;
+        background: oklch(.18 .02 145)
+    }
+
+    .eval-bar-value {
+        position: absolute;
+        z-index: 3;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font: 800 16px/1.1 system-ui, -apple-system, sans-serif;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -.03em;
+        white-space: nowrap;
+        pointer-events: none;
+        transition: top .18s ease, bottom .18s ease, color .15s ease
+    }
+
+    .eval-bar-value.pos-bottom {
+        bottom: 8px;
+        top: auto;
+        color: oklch(.16 .03 145)
+    }
+
+    .eval-bar-value.pos-top {
+        top: 8px;
+        bottom: auto;
+        color: oklch(.97 .01 100)
+    }
+
+    .board-stage .board-frame {
+        grid-column: 2;
+        grid-row: 2;
+        width: 100%;
+        height: 100%;
+        max-width: 100%;
+        min-width: 0
+    }
+
+    @media(max-width:850px) {
+        .board-stage .board-frame {
+            min-width: 0;
+            max-width: 100%;
+            flex: initial
+        }
+    }
+
+    .classification-icon {
+        display: inline-block;
+        width: 1.15em;
+        height: 1.15em;
+        flex: 0 0 auto;
+        background: center/contain no-repeat
+    }
+
+    .move-cell .classification-icon {
+        width: 16px;
+        height: 16px;
+        margin-left: auto
+    }
+
+    .move-cell .classification-name {
+        flex: 0 0 auto;
+        font-size: 11px;
+        color: var(--muted)
+    }
+
+    .move-cell>button.active .classification-name {
+        color: inherit
+    }
+
+    .variation-line .classification-icon {
+        width: 14px;
+        height: 14px
+    }
+
+    .variation-line .classification-name {
+        font-size: 11px
+    }
+
+    /* Right analysis panel: Figma node 2:2. 600x760 is a reference, never a fixed size. */
+    .panel {
+        --panel-bg: #102c18;
+        --panel-fg: #fff;
+        --panel-muted: #b3b3b3;
+        --panel-control: #d9d9d9;
+        --panel-line: rgba(255, 255, 255, .25);
+        grid-template-rows: auto auto auto minmax(120px, 1fr) auto auto;
+        border: 0;
+        border-radius: 12px;
+        background: #102c18;
+        background-image: url("/assets/grain.png");
+        background-repeat: repeat;
+        background-size: 256px 256px;
+        background-blend-mode: soft-light;
+        color: var(--panel-fg);
+        overflow: hidden;
+        font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+
+    .panel-header {
+        grid-row: 1
+    }
+
+    .analysis-section {
+        grid-row: 2
+    }
+
+    .opening-row {
+        grid-row: 3
+    }
+
+    .move-section {
+        grid-row: 4
+    }
+
+    .panel-footer {
+        grid-row: 5
+    }
+
+    .utility-section {
+        grid-row: 6
+    }
+
+    .panel-header {
+        position: relative;
+        min-height: 76px;
+        padding: 12px 16px 10px;
+        justify-content: center;
+        border-bottom: 0;
+        background: #15351f;
+    }
+
+    .title-row {
+        width: 100%;
+        display: block;
+        text-align: center;
+        transform: translateY(-5px)
+    }
+
+    .title-row h1 {
+        margin: 0;
+        font-size: 21px;
+        line-height: 32px;
+        font-weight: 700;
+        letter-spacing: -.01em
+    }
+
+    .panel-meta {
+        position: absolute;
+        left: 16px;
+        right: 16px;
+        bottom: 9px;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 5px;
+        font-size: 10px;
+        line-height: 1;
+        font-weight: 500;
+        white-space: nowrap;
+    }
+
+    .panel-status {
+        min-width: 0;
+        display: flex;
+        flex: 1 1 auto;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 5px;
+        white-space: normal
+    }
+
+    .panel-meta #depth,
+    .panel-meta .engine {
+        margin: 0;
+        max-width: none;
+        color: rgba(255, 255, 255, .82);
+        font-size: 10px;
+        line-height: 1.35;
+        font-weight: 500;
+        text-align: left;
+    }
+
+    .panel-meta .engine {
+        min-width: 0;
+        flex: 0 1 auto;
+        white-space: normal;
+        overflow-wrap: anywhere
+    }
+
+    .panel-tools-shortcut {
+        width: 24px;
+        height: 24px;
+        min-height: 24px;
+        margin-left: 5px;
+        padding: 2px;
+        border: 0;
+        background: transparent;
+        border-radius: 2px;
+        flex: 0 0 auto
+    }
+
+    .panel-tools-shortcut:hover:not(:disabled) {
+        background: rgba(255, 255, 255, .1)
+    }
+
+    .panel-tools-shortcut img {
+        display: block;
+        width: 20px;
+        height: 20px;
+        object-fit: contain
+    }
+
+    .analysis-section {
+        border-right: 1px solid rgba(255, 255, 255, .12);
+        border-bottom: 1px solid var(--panel-line);
+        border-left: 1px solid rgba(255, 255, 255, .12);
+        display: flex;
+        flex-direction: column;
+    }
+
+    .analysis-section.at-start .pv-block {
+        order: -1;
+        border-top: 0;
+    }
+
+    .analysis-section.at-start .evaluation-block:has(#analysis-status:empty) {
+        display: none;
+    }
+
+    .analysis-section.at-start .evaluation-block:has(#analysis-status:not(:empty)) {
+        min-height: 0;
+        padding: 4px 14px 6px;
+    }
+
+    .analysis-section.at-start #analysis-status {
+        padding-left: 0;
+    }
+
+    .evaluation-block {
+        position: relative;
+        min-height: 84px;
+        padding: 8px 14px 6px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        align-content: center;
+        gap: 0;
+        background: var(--panel-bg)
+    }
+
+    .summary-row {
+        height: 30px;
+        display: grid;
+        grid-template-columns: 64px 18px minmax(0, max-content) minmax(0, 1fr);
+        align-items: center;
+        column-gap: 8px;
+        min-width: 0
+    }
+
+    .summary-row[hidden],
+    .summary-row [hidden] {
+        display: none
+    }
+
+    .score-pill {
+        width: 64px;
+        height: 22px;
+        border-radius: 3px;
+        background: #fff;
+        color: #111;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 10px;
+        font-size: 19px;
+        line-height: 22px;
+        font-weight: 620;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -.01em;
+        white-space: nowrap;
+        overflow: hidden
+    }
+
+    .score-pill.negative,
+    .pv-eval.negative {
+        background: #111;
+        color: #fff
+    }
+
+    .summary-icon {
+        width: 18px;
+        height: 18px;
+        background: center/contain no-repeat;
+        flex: 0 0 auto
+    }
+
+    .summary-main {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 16px;
+        line-height: 20px;
+        font-weight: 600;
+        color: var(--panel-fg)
+    }
+
+    .summary-detail {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 13px;
+        line-height: 16px;
+        font-weight: 500;
+        color: rgb(255, 255, 255);
+    }
+
+    #analysis-status {
+        position: static;
+        max-width: none;
+        min-height: 12px;
+        margin: 1px 0 0;
+        padding-left: 90px;
+        font-size: 10px;
+        line-height: 12px;
+        font-weight: 500;
+        color: rgba(255, 255, 255, .66);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        text-align: left
+    }
+
+    #analysis-status:empty {
+        display: none
+    }
+
+    #best,
+    #pv {
+        margin: 0
+    }
+
+    .pv-block {
+        border-top: 1px solid var(--panel-line)
+    }
+
+    .pv-lines {
+        padding: 8px 0 6px;
+        font-family: inherit;
+        font-size: 13px;
+        color: var(--panel-fg)
+    }
+
+    .pv-empty,
+    .pv-line {
+        height: 30px;
+        min-height: 30px;
+        padding: 4px 14px;
+        display: flex;
+        align-items: center
+    }
+
+    .pv-empty {
+        font-size: 12px;
+        color: var(--panel-muted)
+    }
+
+    .pv-line {
+        display: grid;
+        grid-template-columns: 64px  7px minmax(0, 1fr);
+        column-gap: 7px;
+        border-top: 0
+    }
+
+    .pv-rank {
+        font-size: 12px;
+        line-height: 20px;
+        font-weight: 600;
+        color: rgba(255, 255, 255, .76)
+    }
+
+    .pv-rank::after {
+        content: "."
+    }
+
+    .pv-eval {
+        width: 64px;
+        height: 22px;
+        border-radius: 3px;
+        background: #fff;
+        color: #111;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 10px;
+        font-size: 19px;
+        line-height: 22px;
+        font-weight: 625;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -.01em;
+        white-space: nowrap;
+        overflow: hidden;
+        grid-column: 1;
+        grid-row: 1
+    }
+
+    .pv-rank {
+        grid-column: 2;
+        grid-row: 1
+    }
+
+    .pv-text {
+        grid-column: 3;
+        grid-row: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 13px;
+        line-height: 20px;
+        font-weight: 500
+    }
+
+    .opening-row {
+        min-height: 34px;
+        padding: 7px 14px;
+        display: flex;
+        align-items: center;
+        border-bottom: 1px solid var(--panel-line);
+        color: rgba(255, 255, 255, .7);
+        font-size: 12px;
+        line-height: 18px;
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis
+    }
+
+    .opening-row[hidden] {
+        display: none
+    }
+
+    .move-section {
+        min-width: 0;
+        max-width: 100%;
+        min-height: 120px;
+        display: grid;
+        grid-template-rows: minmax(0, 1fr)
+    }
+
+    .move-section>.section-label {
+        display: none
+    }
+
+    #moves {
+        min-width: 0;
+        max-width: 100%;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        background: var(--panel-bg);
+        scrollbar-width: thin;
+        scrollbar-color: rgba(205, 225, 210, .38) rgba(255, 255, 255, .035)
+    }
+
+    #moves::-webkit-scrollbar,
+    .tools-content::-webkit-scrollbar {
+        width: 7px
+    }
+
+    #moves::-webkit-scrollbar {
+        width: 9px
+    }
+
+    #moves::-webkit-scrollbar-track {
+        background: rgba(255, 255, 255, .035);
+        border-radius: 10px;
+        margin-block: 3px
+    }
+
+    #moves::-webkit-scrollbar-thumb {
+        background: rgba(205, 225, 210, .38);
+        border: 2px solid transparent;
+        background-clip: padding-box;
+        border-radius: 10px
+    }
+
+    #moves::-webkit-scrollbar-thumb:hover {
+        background-color: rgba(225, 240, 228, .58)
+    }
+
+    .tools-content::-webkit-scrollbar-track {
+        background: var(--panel-control);
+        border-radius: 10px
+    }
+
+    .tools-content::-webkit-scrollbar-thumb {
+        background: #000;
+        border: 1px solid var(--panel-control);
+        border-radius: 10px
+    }
+
+    .move-row {
+        min-height: 30px;
+        display: grid;
+        grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr);
+        border-bottom: 1px solid rgba(255, 255, 255, .2)
+    }
+
+    .move-number {
+        grid-column: 1;
+        grid-row: 1;
+        height: 30px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        line-height: 18px;
+        font-weight: 500;
+        color: rgba(255, 255, 255, .64)
+    }
+
+    .move-cell.white {
+        grid-column: 2;
+        grid-row: 1;
+        border-right: 1px solid rgba(255, 255, 255, .2)
+    }
+
+    .move-cell.black {
+        grid-column: 3;
+        grid-row: 1
+    }
+
+    .move-cell>button {
+        width: 100%;
+        min-width: 0;
+        height: 30px;
+        min-height: 30px;
+        border: 0;
+        border-radius: 0;
+        padding: 3px 8px 3px 6px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        text-align: left;
+        overflow: hidden;
+        white-space: nowrap;
+        background: transparent;
+        color: var(--panel-fg);
+        font-size: 13px;
+        line-height: 18px;
+        font-weight: 500
+    }
+
+    .move-cell>button:hover {
+        background: rgba(255, 255, 255, .08)
+    }
+
+    .move-cell>button.active {
+        background: rgba(255, 255, 255, .16);
+        color: var(--panel-fg)
+    }
+
+    .move-cell.empty {
+        min-height: 30px
+    }
+
+    .move-main {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis
+    }
+
+    .move-cell .classification-icon {
+        order: -1;
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        flex: 0 0 auto
+    }
+
+    .move-cell .classification-name.visually-hidden {
+        position: static;
+        width: auto;
+        height: auto;
+        max-width: 68px;
+        padding: 0;
+        margin: 0 0 0 auto;
+        overflow: hidden;
+        clip: auto;
+        clip-path: none;
+        white-space: nowrap;
+        border: 0;
+        text-overflow: ellipsis;
+        color: rgba(255, 255, 255, .62);
+        font-size: 10px;
+        line-height: 16px;
+        font-weight: 500
+    }
+
+    .variation-line .classification-name {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0
+    }
+
+    .variation-host {
+        grid-row: 2;
+        min-width: 0;
+        border-top: 1px solid var(--panel-line)
+    }
+
+    .variation-host.white,
+    .variation-host.black {
+        grid-column: 1/-1;
+        border-right: 0
+    }
+
+    .variation-host:empty {
+        display: none
+    }
+
+    .variation-root {
+        border-bottom: 1px solid var(--panel-line)
+    }
+
+    .variation-line {
+        min-height: 28px;
+        padding: 3px 8px;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 3px;
+        background: rgba(255, 255, 255, .025);
+        color: rgba(255, 255, 255, .7);
+        font-size: 11px;
+        line-height: 18px
+    }
+
+    .variation-line button {
+        min-height: 20px;
+        border: 0;
+        border-radius: 3px;
+        padding: 1px 3px;
+        background: transparent;
+        color: inherit;
+        font-size: 11px;
+        line-height: 18px;
+        font-weight: 500
+    }
+
+    .variation-line button:hover {
+        background: rgba(255, 255, 255, .08)
+    }
+
+    .variation-line button.active {
+        background: rgba(255, 255, 255, .16);
+        color: #fff
+    }
+
+    .variation-line .classification-icon {
+        position: relative;
+        width: 14px; 
+        height: 14px;
+        left: -2px; /* sola */
+        top: 2px;
+    }
+
+    .panel-footer {
+        min-height: 65px;
+        padding: 8px 14px;
+        border-top: 1px solid var(--panel-line);
+        background: var(--panel-bg)
+    }
+
+    .nav-row {
+        height: 48px;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px
+    }
+
+    .nav-row button {
+        height: 48px;
+        min-height: 48px;
+        padding: 0;
+        border: 1px solid rgba(255, 255, 255, .08);
+        border-radius: 7px;
+        background: rgba(255, 255, 255, .10);
+        color: #dce5de;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035), 0 2px 4px rgba(0, 0, 0, .12);
+        overflow: hidden;
+        display: grid;
+        place-items: center
+    }
+
+    .nav-row button:hover:not(:disabled) {
+        background: rgba(255, 255, 255, .15)
+    }
+
+    .nav-row button:active:not(:disabled) {
+        background: rgba(255, 255, 255, .19)
+    }
+
+    .nav-row button:disabled {
+        opacity: .55
+    }
+
+    .nav-row img {
+        display: block;
+        width: 27px;
+        height: 27px;
+        margin: 0;
+        pointer-events: none
+    }
+
+    .nav-row .nav-icon-left {
+        transform: scaleX(-1)
+    }
+
+    .variation-row {
+        min-height: 30px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin: 6px 0 0
+    }
+
+    .variation-row:has(#return[hidden]) {
+        display: none
+    }
+
+    .variation-row #mode {
+        font-size: 11px;
+        color: rgba(255, 255, 255, .66);
+        font-weight: 500
+    }
+
+    .variation-row #return {
+        min-height: 28px;
+        margin-left: auto;
+        padding: 4px 8px;
+        font-size: 11px;
+        font-weight: 600
+    }
+
+    .utility-section {
+        min-height: 34px;
+        border-top: 1px solid var(--panel-line);
+        background: var(--panel-bg);
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: start
+    }
+
+    .utility-selectors {
+        min-height: 34px;
+        padding: 4px 8px 4px 17px;
+        border: 0;
+        display: flex;
+        align-items: center;
+        justify-content: flex-start
+    }
+
+    .promotion {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: rgba(255, 255, 255, .66);
+        font-size: 11px;
+        font-weight: 500
+    }
+
+    .promotion select {
+        height: 26px;
+        min-height: 26px;
+        padding: 2px 6px;
+        border-color: var(--panel-line);
+        background: #102e19;
+        font-size: 11px
+    }
+
+    .tools {
+        min-width: 0
+    }
+
+    .tools>summary {
+        height: 34px;
+        min-height: 34px;
+        padding: 7px 14px;
+        text-align: right;
+        list-style-position: inside;
+        color: rgba(255, 255, 255, .66);
+        font-size: 11px;
+        font-weight: 500
+    }
+
+    .tools[open] {
+        grid-column: 1/-1
+    }
+
+    .tools[open]>summary {
+        border-bottom: 1px solid var(--panel-line)
+    }
+
+    .utility-section:has(.tools[open]) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: 34px auto
+    }
+
+    .utility-section:has(.tools[open]) .utility-selectors {
+        grid-column: 1;
+        grid-row: 1
+    }
+
+    .utility-section:has(.tools[open]) .tools {
+        grid-column: 1;
+        grid-row: 2
+    }
+
+    .tools-content {
+        max-height: min(18vh, 170px);
+        margin: 0;
+        padding: 10px 17px;
+        overflow-y: auto
+    }
+
+    .panel:has(.opening-row:not([hidden])) .tools-content {
+        max-height: min(14vh, 135px)
+    }
+
+    .utility-actions {
+        display: block;
+        min-height: 0;
+        padding: 0
+    }
+
+    .utility-actions #game {
+        min-height: 32px;
+        margin-bottom: 10px;
+        background: #d9d9d9;
+        border-color: #d9d9d9;
+        color: #0b2412;
+        font-size: 11px;
+        font-weight: 600
+    }
+
+    .tool-group+.tool-group {
+        margin-top: 12px;
+        padding-top: 8px;
+        border-top: 1px solid var(--panel-line)
+    }
+
+    .error {
+        grid-column: 1/-1;
+        padding: 4px 17px;
+        border-top: 1px solid var(--panel-line)
+    }
+
+    @media(max-width:850px) {
+        .panel {
+            height: min(760px, 92dvh);
+            min-height: 560px
+        }
+    }
+
+    @media(max-height:560px) and (min-width:851px) {
+        .panel {
+            display: block;
+            height: 100%;
+            min-height: 0;
+            overflow-y: auto
+        }
+
+        .move-section {
+            height: 180px;
+            min-height: 180px
+        }
+
+        .tools-content {
+            max-height: 180px
+        }
+
+        .panel-footer,
+        .utility-section {
+            flex: none
+        }
+    }
+
+    /* Header settings menu: contained by the analysis panel and layered over its body. */
+    .panel {
+        position: relative;
+        grid-template-rows: auto auto auto minmax(120px, 1fr) auto
+    }
+
+    .panel-header {
+        z-index: 21
+    }
+
+    .panel-tools-shortcut[aria-expanded="true"] {
+        background: rgba(255, 255, 255, .14)
+    }
+
+    .tools {
+        position: absolute;
+        z-index: 20;
+        grid-column: 1;
+        grid-row: 1/-1;
+        inset: 76px 0 0;
+        min-width: 0;
+        background: var(--panel-bg);
+        border-top: 1px solid var(--panel-line);
+        overflow: hidden
+    }
+
+    .tools[hidden] {
+        display: none
+    }
+
+    .tools-content {
+        box-sizing: border-box;
+        width: 100%;
+        height: 100%;
+        max-height: none;
+        margin: 0;
+        padding: 18px 17px 24px;
+        border: 0;
+        overflow-x: hidden;
+        overflow-y: auto
+    }
+
+    .tools .utility-actions {
+        display: block;
+        min-height: 0;
+        padding: 0
+    }
+</style>
+<style>
+    #board {
+        touch-action: none;
+        user-select: none
+    }
+
+    .board-annotations {
+        overflow: visible
+    }
+
+    .square.annotation-marked {
+        --annotation-tint: #E85C4D;
+        --wood-overlay: color-mix(in srgb, var(--annotation-tint) 78%, transparent);
+        background-image: linear-gradient(var(--annotation-tint), var(--annotation-tint))
+    }
+
+    .square.dark.annotation-marked {
+        --annotation-tint: #D94D40
+    }
+
+    .annotation-arrow {
+        opacity: .82
+    }
+
+    .annotation-arrow line {
+        stroke: oklch(.72 .16 89);
+        stroke-width: .22;
+        stroke-linecap: butt;
+        stroke-linejoin: miter
+    }
+
+    .annotation-arrow path {
+        fill: none;
+        stroke: oklch(.72 .16 89);
+        stroke-width: .22;
+        stroke-linecap: butt;
+        stroke-linejoin: miter
+    }
+
+    .annotation-arrow polygon {
+        fill: oklch(.72 .16 89)
+    }
+
+    .board-annotations .is-preview {
+        opacity: .51
+    }
+
+    .square.drag-holding::before {
+        opacity: 0 !important
+    }
+
+    .square-clone {
+        position: fixed !important;
+        pointer-events: none !important;
+        z-index: 1000 !important;
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        outline: none !important;
+        overflow: visible !important;
+        transition: none !important;
+    }
+
+    .square-clone::before {
+        transform: none !important;
+        opacity: 1 !important;
+        filter: drop-shadow(0 8px 10px oklch(.05 .02 145/.5)) !important;
+        z-index: 1000 !important;
+        transition: none !important;
+    }
+
+    .square-clone>* {
+        display: none !important
+    }
+
+    .analysis-section {
+        min-height: 0;
+        align-self: start;
+    }
+
+    .variation-row {
+        display: none;
+    }
+
+    /* Settings drawer: organize the PGN, engine, analysis and badge controls. */
+    #tools-panel .tools-content {
+        display: flex;
+        min-height: 0;
+        max-height: none;
+        flex-direction: column;
+        padding: 16px 20px;
+    }
+
+    #tools-panel .tool-group {
+        min-width: 0;
+        margin: 0;
+    }
+
+    #tools-panel .tool-group + .tool-group,
+    #tools-panel .utility-actions + .tool-group {
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px solid rgba(255, 255, 255, .12);
+    }
+
+    #tools-panel .tool-label {
+        margin: 0 0 8px;
+        color: rgba(255, 255, 255, .82);
+        font-size: 14px;
+        font-weight: 650;
+        letter-spacing: .02em;
+    }
+
+    #tools-panel .pgn-actions {
+        display: block;
+        margin: 0 0 8px;
+    }
+
+    #tools-panel .pgn-actions #file {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        padding: 6px 9px;
+        border: 1px solid rgba(255, 255, 255, .15);
+        border-radius: 8px;
+        background: rgba(255, 255, 255, .045);
+        color: rgba(255, 255, 255, .82);
+        font-size: 14px;
+    }
+
+    #tools-panel #file::file-selector-button {
+        margin-right: 10px;
+        padding: 6px 10px;
+        border: 0;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, .12);
+        color: var(--ink);
+        font: inherit;
+        cursor: pointer;
+    }
+
+    #tools-panel #pgn {
+        display: block;
+        width: 100%;
+        flex: 0 0 auto;
+        height: clamp(120px, 15vh, 162px);
+        min-height: 120px;
+        padding: 11px 12px;
+        border: 1px solid rgba(255, 255, 255, .15);
+        border-radius: 8px;
+        background: rgba(0, 0, 0, .12);
+        color: var(--ink);
+        font-size: 14px;
+        line-height: 1.5;
+    }
+
+    #tools-panel .pgn-load {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 8px;
+    }
+
+    #tools-panel .pgn-load .utility-actions {
+        margin: 0;
+        padding: 0;
+        border: 0;
+    }
+
+    #tools-panel .pgn-load > #load,
+    #tools-panel .pgn-load .utility-actions #game {
+        width: 100%;
+        min-height: 50px;
+    }
+
+    #tools-panel #load {
+        min-width: 108px;
+        min-height: 44px;
+        padding: 8px 14px;
+        border: 1px solid rgba(255, 255, 255, .14);
+        border-radius: 8px;
+        background: rgba(255, 255, 255, .1);
+        color: var(--ink);
+        font-size: 14px;
+        font-weight: 600;
+    }
+
+    #tools-panel .engine-options {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    #tools-panel .engine-choice {
+        min-width: 0;
+        min-height: 48px;
+        padding: 8px 10px;
+        border: 1px solid rgba(255, 255, 255, .14);
+        border-radius: 8px;
+        background: rgba(255, 255, 255, .06);
+        color: var(--ink);
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        transition-property: transform, background-color, box-shadow;
+        transition-duration: 130ms;
+        transition-timing-function: ease-out;
+    }
+
+    #tools-panel .engine-choice[aria-pressed="true"] {
+        border-color: rgba(137, 210, 159, .7);
+        background: rgba(36, 91, 54, .72);
+    }
+
+    #tools-panel .engine-choice:disabled {
+        cursor: not-allowed;
+        opacity: .48;
+    }
+
+    #tools-panel .engine-choice:hover:not(:disabled) {
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, .16);
+    }
+
+    #tools-panel .engine-choice:active:not(:disabled) {
+        transform: scale(.96);
+    }
+
+    #tools-panel .engine-help {
+        margin: 7px 0 0;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.4;
+    }
+
+    #tools-panel #load:hover:not(:disabled),
+    #tools-panel .engine-choice:hover:not(:disabled):not([aria-pressed="true"]),
+    #tools-panel #file::file-selector-button:hover {
+        background: rgba(255, 255, 255, .17);
+    }
+
+    #tools-panel .utility-actions {
+        margin: 12px 0 0;
+        padding: 12px 0 0;
+        border-top: 1px solid rgba(255, 255, 255, .12);
+    }
+
+    #tools-panel .utility-actions #game {
+        display: block;
+        width: 100%;
+        min-height: 50px;
+        margin: 0;
+        padding: 11px 16px;
+        border: 1px solid rgba(255, 255, 255, .14);
+        border-radius: 9px;
+        background: #245b36;
+        color: #f4f8f4;
+        font-size: 14px;
+        font-weight: 650;
+        letter-spacing: .01em;
+    }
+
+    #tools-panel .utility-actions #game:hover:not(:disabled) {
+        background: #2d7044;
+    }
+
+    #tools-panel .utility-actions #game:active:not(:disabled) {
+        background: #205330;
+    }
+
+    #tools-panel .utility-actions #game:disabled {
+        opacity: .7;
+    }
+
+    #tools-panel .classification {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        flex: 0 0 auto;
+        gap: 9px;
+        margin: 0;
+        padding: 0;
+    }
+
+    #tools-panel .utility-actions + .tool-group {
+        flex: 0 0 auto;
+    }
+
+    #tools-panel .classification-item {
+        flex: 0 0 auto;
+        width: max-content;
+        max-width: 100%;
+        min-width: 0;
+        min-height: 32px;
+        padding: 4px 8px;
+        gap: 5px;
+        border: 1px solid rgba(255, 255, 255, .07);
+        border-radius: 10px;
+        background: rgba(255, 255, 255, .045);
+        font-size: 14px;
+        line-height: 1.2;
+    }
+
+    #tools-panel .classification-icon {
+        width: 16px;
+        height: 16px;
+        flex: 0 0 auto;
+    }
+
+    #tools-panel .error:empty {
+        display: none;
+    }
+
+    #tools-panel .error:not(:empty) {
+        margin-top: 14px;
+        padding: 10px 12px;
+        border: 1px solid rgba(255, 120, 105, .25);
+        border-radius: 8px;
+        background: rgba(255, 60, 50, .08);
+        color: #ffd0cb;
+        font-size: 14px;
+    }
+
+    @media (max-width: 600px) {
+        #tools-panel .tools-content {
+            padding-inline: 14px;
+        }
+    }
+
+    @media (max-height: 650px) {
+        #tools-panel .tools-content {
+            padding-block: 6px;
+        }
+
+        #tools-panel .tool-group + .tool-group,
+        #tools-panel .utility-actions,
+        #tools-panel .utility-actions + .tool-group {
+            margin-top: 6px;
+            padding-top: 6px;
+        }
+
+        #tools-panel .tool-label {
+            margin-bottom: 6px;
+        }
+
+        #tools-panel .pgn-actions {
+            margin-bottom: 6px;
+        }
+
+        #tools-panel .pgn-load {
+            margin-top: 6px;
+        }
+
+        #tools-panel .pgn-actions #file,
+        #tools-panel #load {
+            min-height: 34px;
+        }
+
+        #tools-panel .pgn-actions #file {
+            padding-block: 4px;
+        }
+
+        #tools-panel #load {
+            padding-block: 6px;
+        }
+
+        #tools-panel #pgn {
+            height: 96px;
+            min-height: 96px;
+            padding-block: 8px;
+        }
+
+        #tools-panel .utility-actions #game {
+            min-height: 40px;
+            padding-block: 7px;
+        }
+
+        #tools-panel .classification-item {
+            padding-block: 4px;
+        }
+    }
+
+    @media (max-width: 380px) and (max-height: 550px) {
+        #tools-panel .tools-content {
+            padding-block: 4px;
+        }
+
+        #tools-panel .tool-group + .tool-group,
+        #tools-panel .utility-actions,
+        #tools-panel .utility-actions + .tool-group {
+            margin-top: 4px;
+            padding-top: 4px;
+        }
+
+        #tools-panel .tool-label {
+            margin-bottom: 4px;
+            font-size: 13px;
+        }
+
+        #tools-panel .pgn-actions {
+            margin-bottom: 4px;
+        }
+
+        #tools-panel .pgn-load {
+            margin-top: 4px;
+        }
+
+        #tools-panel .pgn-actions #file,
+        #tools-panel #load {
+            min-height: 30px;
+            padding-block: 4px;
+        }
+
+        #tools-panel #pgn {
+            height: 81px;
+            min-height: 81px;
+            padding-block: 6px;
+        }
+
+        #tools-panel .utility-actions #game {
+            min-height: 34px;
+            padding-block: 5px;
+        }
+
+        #tools-panel .classification {
+            gap: 6px;
+        }
+
+        #tools-panel .classification-item {
+            min-height: 33px;
+            padding-block: 3px;
+            line-height: 1.2;
+        }
+
+    }
+
+    @media(max-width: 850px) {
+        .panel {
+            min-height: 560px;
+        }
+    }
+</style>
+<main class="app">
+    <section class="board-side" aria-label="Satranç tahtası">
+        <div class="board-stage">
+            <div class="player-info black" aria-label="Siyah oyuncu">
+                <span class="player-avatar" aria-hidden="true"><img id="black-player-avatar" alt="" hidden><svg id="black-player-avatar-fallback" viewBox="0 0 32 32"><circle cx="16" cy="10" r="7"></circle><path d="M3 29c.4-7.1 5.6-11 13-11s12.6 3.9 13 11v2H3z"></path></svg></span>
+                <span class="player-identity"><span class="player-name" id="black-player-name">Siyah</span><span class="player-rating" id="black-player-rating" hidden></span></span>
+            </div>
+            <div class="eval-bar-wrap">
+                <div id="eval-bar" class="eval-bar" role="img" aria-label="Değerlendirme: 0.00">
+                    <div id="eval-bar-black" class="eval-bar-black"></div>
+                    <div id="eval-bar-white" class="eval-bar-white"></div><span id="eval-bar-value"
+                        class="eval-bar-value pos-bottom">0.0</span>
+                </div>
+                <span id="eval-bar-hover-value" class="eval-bar-hover-value" aria-hidden="true">0.00</span>
+            </div>
+            <div class="board-frame">
+                <div class="board-box" id="board-box">
+                    <div id="board"></div>
+                    <div class="board-coordinates" aria-hidden="true">
+                        <div class="rank-coordinates" id="rank-coordinates"></div>
+                        <div class="file-coordinates" id="file-coordinates"></div>
+                    </div>
+                    <svg id="annotations" class="board-annotations" viewBox="0 0 8 8"
+                        preserveAspectRatio="none">
+                        <g id="annotation-elements"></g>
+                        <g id="badge-elements"></g>
+                    </svg>
+                </div>
+                <div class="board-controls" aria-label="Tahta kontrolleri">
+                    <button class="board-control-button" id="board-settings-button" type="button"
+                        aria-label="Ayarları aç" aria-controls="tools-panel" aria-expanded="false" title="Ayarlar">
+                        <img class="board-settings-icon" src="/assets/panel/tools.svg" alt="">
+                    </button>
+                    <button class="board-control-button" id="board-flip-button" type="button"
+                        aria-label="Tahtayı siyah tarafından göster" aria-pressed="false" title="Siyah tarafına çevir">
+                        <img class="board-flip-icon" src="/assets/panel/board-rotate.svg" alt="">
+                    </button>
+                </div>
+            </div>
+            <div class="player-info white" aria-label="Beyaz oyuncu">
+                <span class="player-avatar" aria-hidden="true"><img id="white-player-avatar" alt="" hidden><svg id="white-player-avatar-fallback" viewBox="0 0 32 32"><circle cx="16" cy="10" r="7"></circle><path d="M3 29c.4-7.1 5.6-11 13-11s12.6 3.9 13 11v2H3z"></path></svg></span>
+                <span class="player-identity"><span class="player-name" id="white-player-name">Beyaz</span><span class="player-rating" id="white-player-rating" hidden></span></span>
+            </div>
+        </div>
+    </section>
+    <aside class="panel" aria-label="Analiz paneli">
+        <header class="panel-header">
+            <div class="title-row">
+                <h1>Game Analysis</h1>
+            </div>
+            <div class="panel-meta"><div class="panel-status"><span id="depth">depth=—</span><span aria-hidden="true">|</span><span id="engine"
+                    class="engine">Stockfish kontrol ediliyor…</span></div><button class="panel-tools-shortcut" id="header-settings-button"
+                    type="button" aria-label="Ayarları aç" aria-controls="tools-panel" aria-expanded="false" title="Ayarlar">
+                    <img src="/assets/panel/tools.svg" alt=""></button></div>
+        </header>
+        <section class="analysis-section">
+            <div class="evaluation-block">
+                <div class="summary-row current-summary" hidden>
+                    <div id="evaluation" class="score-pill" aria-live="polite">—</div><span id="current-move-icon"
+                        class="summary-icon" aria-hidden="true"></span><span id="current-move-text"
+                        class="summary-main"></span><span id="current-move-detail"
+                        class="summary-detail"></span>
+                </div>
+                <div class="summary-row best-summary">
+                    <div id="best-evaluation" class="score-pill">—</div><span id="best-move-icon" class="summary-icon"
+                        aria-hidden="true"></span><span id="best-line-text" class="summary-main">Analiz
+                        bekleniyor…</span><span id="best-line-detail" class="summary-detail"></span>
+                </div>
+                <div id="analysis-status" role="status"></div>
+            </div>
+            <div class="pv-block">
+                <div id="live-lines" class="pv-lines" aria-live="polite"></div>
+                <p id="best" hidden>Best move: —</p>
+                <p id="pv" hidden>PV: —</p>
+            </div>
+        </section>
+        <div id="opening-row" class="opening-row"><span id="opening-name"></span></div>
+        <section class="move-section">
+            <div class="section-label"><span>Hamleler</span><span id="counter">0 / 0</span></div>
+            <div id="moves" aria-label="Hamle listesi"></div>
+        </section>
+        <footer class="panel-footer">
+            <div class="nav-row">
+                <button id="first" aria-label="Başa git" title="Başa git"><img class="nav-icon-left" src="/assets/panel/nav-skip.svg" alt=""></button>
+                <button id="prev" aria-label="Geri" title="Geri"><img class="nav-icon-left" src="/assets/panel/nav-step.svg" alt=""></button>
+                <button id="next" aria-label="İleri" title="İleri"><img src="/assets/panel/nav-step.svg" alt=""></button>
+                <button id="last" aria-label="Sona git" title="Sona git"><img src="/assets/panel/nav-skip.svg" alt=""></button>
+            </div>
+            <div class="variation-row"><span id="mode">Ana oyun</span><button id="return" hidden>Return to Game</button>
+            </div>
+        </footer>
+        <section id="tools-panel" class="tools" aria-label="Ayarlar" hidden>
+            <div class="tools-content">
+                <div class="tool-group"><span class="tool-label">PGN</span>
+                    <div class="pgn-actions"><input id="file" type="file" accept=".pgn"
+                            aria-label="PGN dosyası yükle" title="PGN dosyası yükle"></div><label for="pgn"
+                        class="visually-hidden">PGN metni</label><textarea id="pgn" spellcheck="false"
+                        placeholder="1. e4 e5 2. Nf3 Nc6 …"></textarea>
+                    <div class="pgn-load"><button id="load">Load Game</button>
+                        <div class="utility-actions"><button id="game" disabled>Analyze Game</button></div>
+                    </div>
+                </div>
+                <div class="tool-group"><span class="tool-label" id="engine-label">Chess engine</span>
+                    <div id="engine-options" class="engine-options" role="group" aria-labelledby="engine-label"></div>
+                    <p id="engine-help" class="engine-help">Motorları settings ekranından isimlerine tıklayarak değiştirebilirsiniz.</p>
+                </div>
+                <div class="tool-group"><span class="tool-label">Move badges</span>
+                    <p id="classification" class="classification"></p>
+                </div>
+                <div id="error" class="error" role="alert"></div>
+            </div>
+        </section>
+        <select id="promotion" hidden aria-hidden="true" tabindex="-1">
+            <option value="q" selected>Vezir</option>
+            <option value="r">Kale</option>
+            <option value="b">Fil</option>
+            <option value="n">At</option>
+        </select>
+    </aside>
+</main>
+<script src="/board-interactions.js"></script>
+<script>
+    const $ = id => document.getElementById(id), initial = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const glyph = { K: '\u2654', Q: '\u2655', R: '\u2656', B: '\u2657', N: '\u2658', P: '\u2659', k: '\u265a', q: '\u265b', r: '\u265c', b: '\u265d', n: '\u265e', p: '\u265f' };
+    const classificationOrder = ['Brilliant', 'Best', 'Great', 'Excellent', 'Good', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder', 'Book'];
+    const moveHighlightColors = {
+        Brilliant: '#72BCE0',
+        Book: '#A57C5C',
+        Best: '#798342',
+        Great: '#71757B',
+        Mistake: '#C78754',
+        Good: '#838557',
+        Inaccuracy: '#DAB357',
+        Excellent: '#A0AC65',
+        Miss: '#BA6653',
+        Blunder: '#C74343'
+    };
+    const badgeIcons = {
+        'Brilliant': '/assets/move-icons/brilliant.svg',
+        'Best': '/assets/move-icons/best.svg',
+        'Great': '/assets/move-icons/great.svg',
+        'Excellent': '/assets/move-icons/excellent.svg',
+        'Good': '/assets/move-icons/good.svg',
+        'Inaccuracy': '/assets/move-icons/inaccuracy.svg',
+        'Mistake': '/assets/move-icons/mistake.svg',
+        'Miss': '/assets/move-icons/miss.svg',
+        'Blunder': '/assets/move-icons/blunder.svg',
+        'Book': '/assets/move-icons/book.svg'
+    };
+    const moveSounds = Object.fromEntries(['move-self', 'capture', 'castle', 'move-check'].map(name => {
+        const audio = document.createElement('audio');
+        audio.preload = 'auto';
+        audio.src = `/assets/sounds/chess/${name}.mp3`;
+        return [name, audio];
+    }));
+    function playMoveSound(uci, position, givesCheck = false) {
+        if (!position) return;
+        const from = uci.slice(0, 2), to = uci.slice(2, 4);
+        const piece = position.pieces[from];
+        const pawnCapture = piece?.toLowerCase() === 'p' && from[0] !== to[0];
+        const isCastle = piece?.toLowerCase() === 'k' && Math.abs(from.charCodeAt(0) - to.charCodeAt(0)) === 2;
+        const sound = givesCheck ? 'move-check' : isCastle ? 'castle' : position.pieces[to] || pawnCapture ? 'capture' : 'move-self';
+        const audio = moveSounds[sound];
+        audio.pause();
+        audio.currentTime = 0;
+        audio.play().catch(() => {});
+    }
+    const defaultPlayers = { white: { name: 'Beyaz', rating: null }, black: { name: 'Siyah', rating: null } };
+    let playerInfo = { white: { ...defaultPlayers.white }, black: { ...defaultPlayers.black } };
+    let game = { positions: [initial], moves: [], variations: {} }, index = 0, variation = null, snap = null, labels = [], loadedPgn = '', version = 0, gameVersion = 0, analysing = false;
+    async function api(route, data, signal) { const opts = data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }; if (signal) opts.signal = signal; const response = await fetch('/api/' + route, opts); const result = await response.json(); if (!response.ok) throw Error(result.error); return result; }
+    function error(e) { $('error').textContent = e.message || e; }
+    function formatPlayerDisplayName(value) {
+        const name = typeof value === 'string' ? value.trim() : '';
+        const comma = name.indexOf(',');
+        if (comma < 0) return name;
+        const surname = name.slice(0, comma).trim();
+        const givenNames = name.slice(comma + 1).trim();
+        return surname && givenNames ? `${givenNames} ${surname}` : name;
+    }
+    function renderPlayerInfo() {
+        for (const color of ['black', 'white']) {
+            const player = playerInfo[color] || defaultPlayers[color];
+            const name = typeof player.name === 'string' && player.name.trim() && !['?', '*'].includes(player.name.trim())
+                ? player.name.trim()
+                : defaultPlayers[color].name;
+            const rating = player.rating !== null && player.rating !== undefined && /^\d+$/.test(String(player.rating))
+                ? String(player.rating)
+                : '';
+            $(`${color}-player-name`).textContent = formatPlayerDisplayName(name);
+            const ratingElement = $(`${color}-player-rating`);
+            ratingElement.textContent = rating ? `(${rating})` : '';
+            ratingElement.hidden = !rating;
+
+            const avatarElement = $(`${color}-player-avatar`);
+            const fallbackElement = $(`${color}-player-avatar-fallback`);
+            const avatarFrame = avatarElement.parentElement;
+            const setAvatarPhotoState = loaded => {
+                avatarFrame.classList.toggle('has-photo', loaded);
+                avatarFrame.style.backgroundColor = loaded ? 'transparent' : '';
+            };
+            const avatarSource = typeof player.avatar === 'string' ? player.avatar.trim() : '';
+            let safeAvatarUrl = '';
+            if (avatarSource) {
+                try {
+                    const parsedAvatarUrl = new URL(avatarSource);
+                    if (parsedAvatarUrl.protocol === 'https:'
+                            && parsedAvatarUrl.hostname === 'images.chesscomfiles.com'
+                            && !parsedAvatarUrl.username && !parsedAvatarUrl.password
+                            && (!parsedAvatarUrl.port || parsedAvatarUrl.port === '443')) {
+                        safeAvatarUrl = parsedAvatarUrl.href;
+                    }
+                } catch (_) { }
+            }
+            if (avatarElement.dataset.requestedSrc === safeAvatarUrl) {
+                const loaded = Boolean(safeAvatarUrl && avatarElement.complete && avatarElement.naturalWidth > 0);
+                avatarElement.hidden = !loaded;
+                fallbackElement.toggleAttribute('hidden', loaded);
+                setAvatarPhotoState(loaded);
+                continue;
+            }
+            avatarElement.hidden = true;
+            fallbackElement.removeAttribute('hidden');
+            setAvatarPhotoState(false);
+            avatarElement.dataset.requestedSrc = safeAvatarUrl;
+            avatarElement.onload = () => {
+                if (avatarElement.dataset.requestedSrc === safeAvatarUrl && avatarElement.naturalWidth > 0) {
+                    avatarElement.hidden = false;
+                    fallbackElement.setAttribute('hidden', '');
+                    setAvatarPhotoState(true);
+                }
+            };
+            avatarElement.onerror = () => {
+                if (avatarElement.dataset.requestedSrc === safeAvatarUrl) {
+                    avatarElement.hidden = true;
+                    fallbackElement.removeAttribute('hidden');
+                    setAvatarPhotoState(false);
+                }
+            };
+            if (safeAvatarUrl) avatarElement.src = safeAvatarUrl;
+            else avatarElement.removeAttribute('src');
+        }
+    }
+    async function loadChessComAvatars(loadVersion) {
+        try {
+            const result = await api('chesscom-avatars', {
+                source: 'chess.com', players: playerInfo, gameId: game.chesscomGameId,
+            });
+            if (loadVersion !== gameVersion) return;
+            let changed = false;
+            for (const color of ['white', 'black']) {
+                const avatar = result.players?.[color]?.avatar;
+                if (!playerInfo[color].avatar && typeof avatar === 'string' && avatar) {
+                    playerInfo[color].avatar = avatar;
+                    changed = true;
+                }
+            }
+            if (changed) renderPlayerInfo();
+            const missing = ['white', 'black']
+                .filter(color => !playerInfo[color]?.avatar)
+                .map(color => playerInfo[color]?.name)
+                .filter(Boolean);
+            if (missing.length) {
+                const message = `Chess.com fotoğrafı bulunamadı: ${missing.join(', ')}.`;
+                console.warn(message);
+                if (loadVersion === gameVersion) error(new Error(message));
+            }
+        } catch (e) {
+            console.error('Chess.com oyuncu fotoğrafları yüklenemedi.', e);
+            if (loadVersion === gameVersion) {
+                error(new Error('Chess.com oyuncu fotoğrafları yüklenemedi. Bağlantıyı kontrol edip oyunu yeniden yükleyin.'));
+            }
+        }
+    }
+    function context() {
+        let moves = [];
+        if (variation) {
+            moves = [...game.moves.slice(0, variation.branchIndex).map(m => m.uci)];
+            let vMoves = game.variations[variation.branchIndex][variation.varIndex];
+            moves.push(...vMoves.slice(0, variation.moveIndex).map(m => m.uci));
+        } else {
+            moves = [...game.moves.slice(0, index).map(m => m.uci)];
+        }
+        return { start: game.positions[0], moves };
+    }
+    function classificationIcon(label, className = 'classification-icon') { const icon = document.createElement('span'); icon.className = className; icon.style.backgroundImage = `url(${badgeIcons[label]})`; icon.setAttribute('aria-hidden', 'true'); return icon; }
+    function classificationTextColor(label) {
+        if (label === 'Great') return '#1AADA6';
+        if (label === 'Best') return '#A1C15C';
+        return moveHighlightColors[label] || '';
+    }
+    function renderClassificationLegend() {
+        const legend = $('classification');
+        legend.replaceChildren();
+        classificationOrder.forEach(label => {
+            const item = document.createElement('span');
+            item.className = 'classification-item';
+            const name = document.createElement('span');
+            name.textContent = label;
+            name.style.color = classificationTextColor(label) || 'inherit';
+            item.append(classificationIcon(label), name);
+            legend.append(item);
+        });
+    }
+    function classificationValue(value) { return typeof value === 'object' && value ? value.label : value; }
+    function openingText(value) {
+        if (typeof value === 'string') return value;
+        if (!value || typeof value !== 'object') return '';
+        return [value.eco, value.name].filter(part => typeof part === 'string' && part.trim()).join(' · ');
+    }
+    function activeMoveContext() {
+        if (variation) {
+            if (variation.moveIndex > 0) {
+                const move = game.variations[variation.branchIndex]?.[variation.varIndex]?.[variation.moveIndex - 1] || null;
+                return move ? { move, label: move.label || null } : null;
+            }
+            if (variation.branchIndex > 0) {
+                const move = game.moves[variation.branchIndex - 1] || null;
+                return move ? { move, label: labels[variation.branchIndex - 1] || null } : null;
+            }
+            return null;
+        }
+        if (index < 1) return null;
+        const move = game.moves[index - 1] || null;
+        return move ? { move, label: labels[index - 1] || null } : null;
+    }
+    function renderPanelSummary() {
+        const active = activeMoveContext();
+        const label = classificationValue(active?.label);
+        const atStart = !active?.move;
+        const currentSummary = $('current-move-text').closest('.current-summary');
+        const bestSummary = $('best-evaluation').closest('.best-summary');
+        $('live-lines').closest('.analysis-section').classList.toggle('at-start', atStart);
+        currentSummary.hidden = atStart;
+        bestSummary.hidden = atStart;
+        $('evaluation').hidden = false;
+        $('current-move-icon').hidden = false;
+        $('current-move-detail').hidden = false;
+        $('current-move-text').textContent = active?.move?.san || '';
+        $('current-move-detail').textContent = label || '';
+        $('current-move-icon').style.backgroundImage = label && badgeIcons[label] ? `url(${badgeIcons[label]})` : '';
+        const opening = active && snap ? openingText(typeof active.label === 'object' && active.label?.opening ? active.label.opening : snap.last_opening) : '';
+        const openingName = $('opening-name');
+        if (atStart) openingName.textContent = 'Başlangıç Pozisyonu';
+        else if (opening) openingName.textContent = opening;
+        else if (!openingName.textContent) openingName.textContent = '—';
+        $('opening-row').hidden = false;
+    }
+    function setScoreTone(element, negative) {
+        element.classList.toggle('negative', Boolean(negative));
+    }
+    function setBestLineSummary(line, unavailable = false) {
+        const hasLine = Boolean(line);
+        let value = '—';
+        if (hasLine && line.mate !== undefined && line.mate !== null) value = (line.mate > 0 ? '+' : '−') + 'M' + Math.abs(line.mate);
+        else if (hasLine && line.cp !== undefined) value = (line.cp >= 0 ? '+' : '') + (line.cp / 100).toFixed(2);
+        else if (!unavailable) value = '…';
+        const tokens = hasLine && line.pv ? line.pv.trim().split(/\s+/) : [];
+        $('best-evaluation').textContent = value;
+        setScoreTone($('best-evaluation'), line && ((line.mate !== undefined && line.mate !== null && line.mate < 0) || (line.cp !== undefined && line.cp < 0)));
+        $('best-line-text').textContent = unavailable ? 'Analiz kullanılamıyor' : (tokens.shift() || 'Analiz bekleniyor…');
+        $('best-line-detail').textContent = tokens.join(' ');
+        $('best-move-icon').style.backgroundImage = hasLine ? `url(${badgeIcons.Best})` : '';
+    }
+    let reqIdCounter = Date.now(), squareEls = {}, lastMoveHistory = null, boardInteractions = null, boardFlipped = false;
+    function assignWoodGrain(square) {
+        // Coordinate seed keeps each veneer cut stable across moves, flips and reloads.
+        let seed = square.dataset.square.charCodeAt(0) * 97 + Number(square.dataset.square[1]) * 7919;
+        const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+        square.style.setProperty('--wood-x', (random() * 100).toFixed(2) + '%');
+        square.style.setProperty('--wood-y', (random() * 100).toFixed(2) + '%');
+        square.style.setProperty('--wood-scale', (350 + random() * 100).toFixed(1) + '%');
+        const surface = document.createElement('span');
+        surface.className = 'wood-surface';
+        surface.setAttribute('aria-hidden', 'true');
+        square.append(surface);
+    }
+    function getSquares() { if ($('board').children.length === 64) return squareEls; $('board').replaceChildren(); squareEls = {}; for (let rank = 8; rank >= 1; rank--)for (let file = 0; file < 8; file++) { const sq = String.fromCharCode(97 + file) + rank, b = document.createElement('button'); b.className = 'square'; b.dataset.square = sq; assignWoodGrain(b); $('board').append(b); squareEls[sq] = b; } return squareEls; }
+    function renderCoordinates() {
+        const rankCoordinates = $('rank-coordinates'), fileCoordinates = $('file-coordinates');
+        rankCoordinates.replaceChildren();
+        fileCoordinates.replaceChildren();
+        for (let row = 0; row < 8; row++) {
+            const rank = boardFlipped ? row + 1 : 8 - row;
+            const file = boardFlipped ? 7 : 0;
+            const coordinate = document.createElement('span');
+            coordinate.className = 'coord rank';
+            coordinate.textContent = String(rank);
+            if ((file + rank) % 2 === 1) coordinate.classList.add('dark-square');
+            rankCoordinates.append(coordinate);
+        }
+        for (let column = 0; column < 8; column++) {
+            const file = boardFlipped ? 7 - column : column;
+            const rank = boardFlipped ? 8 : 1;
+            const coordinate = document.createElement('span');
+            coordinate.className = 'coord file';
+            coordinate.textContent = String.fromCharCode(97 + file);
+            if ((file + rank) % 2 === 1) coordinate.classList.add('dark-square');
+            fileCoordinates.append(coordinate);
+        }
+    }
+    function renderBoard() {
+        if (!snap) return; const sqs = getSquares(); boardInteractions?.beforeBoardRender();
+        const selected = boardInteractions?.selection.getSelected() || null;
+        const variationMoves = variation ? game.variations[variation.branchIndex][variation.varIndex] : null;
+        const lastMove = variation && variation.moveIndex > 0 ? variationMoves[variation.moveIndex - 1] : (!variation && index > 0 ? game.moves[index - 1] : null);
+        const lastMoveSquares = lastMove ? [lastMove.uci.slice(0, 2), lastMove.uci.slice(2, 4)] : [];
+        const lastLabel = lastMove ? (variation ? lastMove.label : labels[index - 1]) : null;
+        const rawLast = typeof lastLabel === 'object' && lastLabel ? lastLabel.label : lastLabel;
+        const effectiveLabel = rawLast;
+        const badgeSquare = lastMove && effectiveLabel && badgeIcons[effectiveLabel] ? lastMove.uci.slice(2, 4) : null;
+        const badgeElements = $('badge-elements');
+        badgeElements.replaceChildren();
+        if (badgeSquare) {
+            const badge = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+            badge.setAttribute('href', badgeIcons[effectiveLabel]);
+            const badgeWidth = 0.3825;
+            const badgeHeight = 0.3825;
+            const boardWidth = $('board').getBoundingClientRect().width;
+            const boardHeight = $('board').getBoundingClientRect().height;
+            const file = badgeSquare.charCodeAt(0) - 97;
+            const rank = Number(badgeSquare[1]);
+            const visualFile = boardFlipped ? 7 - file : file;
+            const visualRow = boardFlipped ? rank - 1 : 8 - rank;
+            const visualX = visualFile === 7
+                ? 8 - (16 / boardWidth) - badgeWidth
+                : visualFile + 0.80875;
+            const visualY = visualRow === 0 ? 16 / boardHeight : visualRow - 0.19125;
+            const badgeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            badgeGroup.setAttribute('transform', `translate(${visualX} ${visualY}) scale(${badgeWidth / 64} ${badgeHeight / 64})`);
+            badge.setAttribute('x', '0');
+            badge.setAttribute('y', '0');
+            badge.setAttribute('width', '64');
+            badge.setAttribute('height', '64');
+            badgeGroup.append(badge);
+            badgeElements.append(badgeGroup);
+        }
+        for (let rank = 8; rank >= 1; rank--)for (let file = 0; file < 8; file++) {
+            const sq = String.fromCharCode(97 + file) + rank, b = sqs[sq], piece = snap.pieces[sq];
+            b.style.gridColumn = String(boardFlipped ? 8 - file : file + 1);
+            b.style.gridRow = String(boardFlipped ? rank : 9 - rank);
+            b.classList.toggle('dark', (file + rank) % 2 === 1); b.classList.toggle('selected', sq === selected); b.classList.toggle('last-move', lastMoveSquares.includes(sq));
+            const isLastMoveTarget = Boolean(lastMove && sq === lastMove.uci.slice(2, 4));
+            b.classList.toggle('last-move-target', isLastMoveTarget);
+            b.style.removeProperty('--move-highlight');
+            const moveLabel = classificationValue(lastLabel);
+            const moveHighlight = moveHighlightColors[moveLabel];
+            b.classList.toggle('has-badge', Boolean(effectiveLabel && badgeIcons[effectiveLabel] && lastMoveSquares.includes(sq)));
+            if (moveHighlight && lastMoveSquares.includes(sq)) b.style.setProperty('--move-highlight', moveHighlight);
+            b.classList.toggle('legal', Boolean(selected && snap.legal.some(m => m.startsWith(selected + sq))));
+            b.setAttribute('aria-label', sq + ' ' + (piece || 'empty'));
+            if (piece) b.dataset.piece = piece; else delete b.dataset.piece;
+        }
+    }
+    function renderVariations(branchIdx, container) {
+        if (!game.variations[branchIdx]) return;
+        game.variations[branchIdx].forEach((vMoves, varIdx) => {
+            const div = document.createElement('div');
+            div.className = 'variation-line';
+
+            const pOpen = document.createElement('span');
+            pOpen.textContent = '(';
+            pOpen.style.alignSelf = 'center';
+            div.append(pOpen);
+
+            vMoves.forEach((m, vMoveIdx) => {
+                const b = document.createElement('button');
+
+                const isActive = variation && variation.branchIndex === branchIdx && variation.varIndex === varIdx && variation.moveIndex === vMoveIdx + 1;
+                if (isActive) b.classList.add('active');
+
+                const totalHalfMoves = branchIdx + vMoveIdx;
+                const moveNum = Math.floor(totalHalfMoves / 2) + 1;
+                const isWhite = (totalHalfMoves % 2 === 0);
+
+                let text = '';
+                if (isWhite) {
+                    text = moveNum + '. ' + (m.san || '...');
+                } else {
+                    if (vMoveIdx === 0) {
+                        text = moveNum + '... ' + (m.san || '...');
+                    } else {
+                        text = m.san || '...';
+                    }
+                }
+
+                const rawLabel = typeof m.label === 'object' && m.label ? m.label.label : m.label;
+                const label = rawLabel;
+                const moveText = document.createElement('span');
+                moveText.textContent = text;
+                moveText.style.color = classificationTextColor(label);
+                if (label && badgeIcons[label]) {
+                    const name = document.createElement('span');
+                    name.className = 'classification-name visually-hidden';
+                    name.textContent = label;
+                    name.style.color = classificationTextColor(label);
+                    b.append(classificationIcon(label), moveText, name);
+                }
+                if (!moveText.parentNode) b.append(moveText);
+                b.title = label || m.uci;
+                b.setAttribute('aria-label', text + (label ? ', ' + label : ''));
+                b.onclick = () => goVariation(branchIdx, varIdx, vMoveIdx + 1);
+                div.append(b);
+            });
+
+            const pClose = document.createElement('span');
+            pClose.textContent = ')';
+            pClose.style.alignSelf = 'center';
+            div.append(pClose);
+
+            container.append(div);
+        });
+    }
+    function renderMoves() {
+        const movesEl = $('moves');
+        movesEl.replaceChildren();
+        const rootVariations = document.createElement('div');
+        rootVariations.className = 'variation-root';
+        renderVariations(0, rootVariations);
+        if (rootVariations.childElementCount) movesEl.append(rootVariations);
+        let row = null, rowNumber = null;
+        game.moves.forEach((m, i) => {
+            if (!row || rowNumber !== m.number) {
+                row = document.createElement('div');
+                row.className = 'move-row';
+                row.dataset.moveNumber = m.number;
+                rowNumber = m.number;
+                const number = document.createElement('span');
+                number.className = 'move-number';
+                number.textContent = m.number + '.';
+                row.append(number);
+                movesEl.append(row);
+            }
+            const cell = document.createElement('div');
+            cell.className = 'move-cell ' + (m.color === 'w' ? 'white' : 'black');
+            const b = document.createElement('button'), l = labels[i], move = document.createElement('span');
+            move.className = 'move-main';
+            move.textContent = m.san;
+            const raw = typeof l === 'object' && l ? l.label : l;
+            const label = raw;
+            move.style.color = classificationTextColor(label);
+            const icon = label && badgeIcons[label] ? classificationIcon(label) : document.createElement('span');
+            if (!label || !badgeIcons[label]) { icon.className = 'classification-icon'; icon.setAttribute('aria-hidden', 'true'); }
+            b.append(icon, move);
+            if (label && badgeIcons[label]) {
+                const name = document.createElement('span');
+                name.className = 'classification-name visually-hidden';
+                name.textContent = label;
+                name.style.color = classificationTextColor(label);
+                b.append(name);
+            }
+            b.className = (!variation && index === i + 1) ? 'active' : '';
+            b.title = l ? (typeof l === 'object' && l.opening ? 'ECO açılış kitabı' : typeof l === 'object' && l.mateTransition ? 'Mat sonucu değişti' : typeof l === 'object' && l.loss !== undefined && l.loss !== null ? l.loss + ' cp kayıp' : (typeof l === 'string' ? l : '')) : m.uci;
+            const accessibleLabel = classificationValue(l);
+            b.setAttribute('aria-label', m.number + (m.color === 'w' ? '. ' : '... ') + m.san + (accessibleLabel ? ', ' + accessibleLabel : ''));
+            b.onclick = () => go(i + 1);
+            cell.append(b);
+            row.append(cell);
+            const variationHost = document.createElement('div');
+            variationHost.className = 'variation-host ' + (m.color === 'w' ? 'white' : 'black');
+            renderVariations(i + 1, variationHost);
+            if (variationHost.childElementCount) row.append(variationHost);
+        });
+    }
+    function renderEvalBar(a) {
+        const value = Number.isFinite(a.cp) ? a.cp : 0;
+        const isMate = a.mate !== null && a.mate !== undefined;
+        const white = isMate
+            ? (a.mate > 0 ? 100 : a.mate < 0 ? 0 : (a.winner === 'w' ? 100 : 0))
+            : 50 + 50 * Math.tanh(Math.max(-1200, Math.min(1200, value)) / 600);
+        const score = value / 100;
+        const scoreText = Math.abs(score) > 10
+            ? String(Math.trunc(Math.abs(score)))
+            : Math.abs(score).toFixed(1);
+        const text = isMate
+            ? 'M' + Math.abs(a.mate)
+            : (Math.abs(score) < 0.05 ? '0.0' : scoreText);
+        $('eval-bar-white').style.height = white + '%';
+        $('eval-bar-black').style.height = (100 - white) + '%';
+        const valEl = $('eval-bar-value');
+        valEl.textContent = text;
+        valEl.className = 'eval-bar-value ' + (white >= 50 ? 'pos-bottom' : 'pos-top');
+        const hoverValue = $('eval-bar-hover-value');
+        const exactText = isMate
+            ? (a.mate > 0 ? '+' : a.mate < 0 ? '-' : '') + 'M' + Math.abs(a.mate)
+            : (value > 0 ? '+' : value < 0 ? '-' : '') + Math.abs(score).toFixed(2);
+        hoverValue.textContent = exactText;
+        hoverValue.classList.toggle('black-advantage', white < 50);
+        $('eval-bar').setAttribute('aria-label', 'Değerlendirme: ' + text);
+    }
+    function display(a) { renderEvalBar(a); let value; if (a.mate !== null) { const winner = a.winner || (a.mate > 0 ? 'w' : 'b'); value = a.mate === 0 ? 'Mat — ' + (winner === 'w' ? 'Beyaz' : 'Siyah') + ' kazandı' : (a.mate > 0 ? '+' : '−') + 'M' + Math.abs(a.mate); } else value = (a.cp >= 0 ? '+' : '') + (a.cp / 100).toFixed(2); $('evaluation').textContent = value + (a.terminal && a.mate === null ? ' · Berabere' : ''); setScoreTone($('evaluation'), (a.mate !== null && a.mate < 0) || (a.mate === null && a.cp < 0)); $('best').textContent = 'Best move: ' + a.bestSan; $('pv').textContent = 'PV: ' + (a.pv || '—'); $('depth').textContent = 'depth=' + a.depth; }
+
+    function makeLruCache(maxEntries = 256) {
+        const map = new Map();
+        return {
+            get(key) {
+                if (!map.has(key)) return undefined;
+                const val = map.get(key);
+                map.delete(key);
+                map.set(key, val);
+                return val;
+            },
+            set(key, val) {
+                if (map.has(key)) map.delete(key);
+                else if (map.size >= maxEntries) map.delete(map.keys().next().value);
+                map.set(key, val);
+            },
+            clear() { map.clear(); },
+            get size() { return map.size; },
+        };
+    }
+    const positionCache = makeLruCache(256);
+    const preMoveBestCache = makeLruCache(256);
+    const liveResultCache = makeLruCache(256);
+    const classifyCache = makeLruCache(256);
+    const httpMetrics = {
+        positionCacheHits: 0,
+        preMoveCacheHits: 0,
+        liveCacheHits: 0,
+        classifyCacheHits: 0,
+        liveCoalesced: 0,
+        abortedRequests: 0,
+        cacheInvalidations: 0,
+    };
+    window.__httpMetrics = httpMetrics;
+    const currentEngineKey = () => currentEngineStatus?.engineId || localStorage.getItem('engineId') || 'default';
+    const positionCacheKey = data => `${data.start || ''}|${(data.moves || []).join(' ')}`;
+    const analysisCacheKey = (start, moves) => `${currentEngineKey()}|${start || ''}|${(moves || []).join(' ')}`;
+    function clearAnalysisCaches({ includePositions = false } = {}) {
+        preMoveBestCache.clear();
+        liveResultCache.clear();
+        classifyCache.clear();
+        if (includePositions) positionCache.clear();
+        httpMetrics.cacheInvalidations++;
+    }
+    window.__clearClientCaches = clearAnalysisCaches;
+
+    let liveAbortController = null; let activeLiveKey = null; let positionAbortController = null; let preMoveAbortController = null; let classifyAbortController = null; let analysisDebounceTimer = null;
+    let liveLines = []; let liveDepth = 0; let bestSummaryLocked = false; let bestSummaryRequest = 0;
+    function renderLiveLines() {
+        const box = $('live-lines');
+        if (!box) return;
+        box.replaceChildren();
+        if (liveDepth > 0) $('depth').textContent = 'depth=' + liveDepth;
+        const available = liveLines.filter(Boolean);
+        if (!available.length) {
+            if (!bestSummaryLocked) setBestLineSummary(null);
+            const empty = document.createElement('div');
+            empty.className = 'pv-empty';
+            empty.textContent = 'Engine lines bekleniyor…';
+            box.append(empty);
+            return;
+        }
+        liveLines.forEach((l, i) => {
+            if (!l) return;
+            const row = document.createElement('div');
+            row.className = 'pv-line';
+            const rankSpan = document.createElement('span');
+            rankSpan.className = 'pv-rank';
+            rankSpan.textContent = String(i + 1);
+            const evalSpan = document.createElement('span');
+            evalSpan.className = 'pv-eval';
+            let val;
+            if (l.mate !== undefined && l.mate !== null) { val = (l.mate > 0 ? '+' : '−') + 'M' + Math.abs(l.mate); }
+            else if (l.cp !== undefined) { val = (l.cp >= 0 ? '+' : '') + (l.cp / 100).toFixed(2); }
+            else { val = '...'; }
+        evalSpan.textContent = val;
+            setScoreTone(evalSpan, (l.mate !== undefined && l.mate !== null && l.mate < 0) || (l.mate === undefined || l.mate === null) && l.cp !== undefined && l.cp < 0);
+            const pvSpan = document.createElement('span');
+            pvSpan.className = 'pv-text';
+            pvSpan.textContent = l.pv || '';
+            row.append(rankSpan, evalSpan, pvSpan);
+            box.append(row);
+        });
+        if (!bestSummaryLocked) setBestLineSummary(liveLines[0] || null);
+    }
+    function applyLiveEvalLine(l) {
+        if (!l || (l.cp === undefined && (l.mate === undefined || l.mate === null))) return;
+        renderEvalBar(l);
+        let val;
+        if (l.mate !== undefined && l.mate !== null) { val = (l.mate > 0 ? '+' : '−') + 'M' + Math.abs(l.mate); }
+        else if (l.cp !== undefined) { val = (l.cp >= 0 ? '+' : '') + (l.cp / 100).toFixed(2); }
+        $('evaluation').textContent = val;
+        setScoreTone($('evaluation'), (l.mate !== undefined && l.mate !== null && l.mate < 0) || ((l.mate === undefined || l.mate === null) && l.cp !== undefined && l.cp < 0));
+    }
+    async function loadPreMoveBest(data, v) {
+        if (!data.moves.length) return;
+        const preMoves = data.moves.slice(0, -1);
+        const key = analysisCacheKey(data.start, preMoves);
+        const request = ++bestSummaryRequest;
+        const cached = preMoveBestCache.get(key);
+        if (cached) {
+            httpMetrics.preMoveCacheHits++;
+            if (v === version && request === bestSummaryRequest) setBestLineSummary(cached);
+            return;
+        }
+        if (preMoveAbortController) { preMoveAbortController.abort(); httpMetrics.abortedRequests++; }
+        const controller = new AbortController();
+        preMoveAbortController = controller;
+        try {
+            const result = await api('analyse', { start: data.start, moves: preMoves, id: data.id }, controller.signal);
+            if (!result.stale) preMoveBestCache.set(key, result);
+            if (v === version && request === bestSummaryRequest && !result.stale) setBestLineSummary(result);
+        } catch (e) {
+            if (e?.name !== 'AbortError' && v === version && request === bestSummaryRequest) setBestLineSummary(null, true);
+        } finally {
+            if (preMoveAbortController === controller) preMoveAbortController = null;
+        }
+    }
+    async function startLiveAnalysis(data, v) {
+        const key = analysisCacheKey(data.start, data.moves);
+        const cached = liveResultCache.get(key);
+        if (cached) {
+            httpMetrics.liveCacheHits++;
+            liveLines = cached.lines.map(l => (l ? { ...l } : null));
+            liveDepth = cached.depth;
+            if (cached.lines[0]) applyLiveEvalLine(cached.lines[0]);
+            renderLiveLines();
+            if (cached.completed || cached.depth >= 12) return;
+        }
+        if (liveAbortController && activeLiveKey === key) {
+            httpMetrics.liveCoalesced++;
+            return;
+        }
+        if (liveAbortController) { liveAbortController.abort(); httpMetrics.abortedRequests++; }
+        const controller = new AbortController();
+        liveAbortController = controller;
+        activeLiveKey = key;
+        if (!cached) {
+            liveLines = [null, null, null];
+            liveDepth = 0;
+            renderLiveLines();
+        }
+        let completed = false;
+        try {
+            const res = await fetch('/api/live', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), signal: controller.signal });
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) { completed = true; break; }
+                if (v !== version) { controller.abort(); httpMetrics.abortedRequests++; break; }
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop();
+                for (const line of lines) {
+                    if (line.startsWith('data: ')) {
+                        const p = JSON.parse(line.substring(6));
+                        if (p.depth) liveDepth = Math.max(liveDepth, p.depth);
+                        const m = p.multipv || 1;
+                        if (!liveLines[m - 1]) liveLines[m - 1] = {};
+                        const l = liveLines[m - 1];
+                        if (p.cp !== undefined) l.cp = p.cp;
+                        if (p.mate !== undefined) l.mate = p.mate;
+                        if (p.pv !== undefined) l.pv = p.pv;
+                        if (m === 1) applyLiveEvalLine(l);
+                        renderLiveLines();
+                        if (liveLines[0] && liveDepth >= 10) {
+                            liveResultCache.set(key, { lines: liveLines.map(x => (x ? { ...x } : null)), depth: liveDepth, completed: false });
+                        }
+                    }
+                }
+            }
+            if (completed && v === version && liveLines[0]) {
+                liveResultCache.set(key, { lines: liveLines.map(x => (x ? { ...x } : null)), depth: liveDepth, completed: true });
+                if (!preMoveBestCache.get(key) && liveLines[0].pv) {
+                    preMoveBestCache.set(key, { ...liveLines[0] });
+                }
+            }
+        } catch (e) { if (e.name !== 'AbortError') { console.error('Live analysis error:', e); if (v === version) { $('evaluation').textContent = '—'; if (!bestSummaryLocked) setBestLineSummary(null, true); } } }
+        finally {
+            if (liveAbortController === controller) {
+                liveAbortController = null;
+                activeLiveKey = null;
+            }
+        }
+    }
+
+    async function classifyCurrentVariation(data, v) {
+        const target = variation ? { ...variation } : null;
+        const moveIndex = target ? target.moveIndex - 1 : index - 1;
+        if (moveIndex < 0) return;
+        const move = target
+            ? game.variations[target.branchIndex]?.[target.varIndex]?.[moveIndex]
+            : game.moves[moveIndex];
+        if (!move || (target ? move.label : labels[moveIndex])) return;
+        const key = analysisCacheKey(data.start, data.moves);
+        const cached = classifyCache.get(key);
+        const applyClassification = result => {
+            let current;
+            if (target) {
+                current = game.variations[target.branchIndex]?.[target.varIndex]?.[moveIndex];
+                if (!variation || variation.branchIndex !== target.branchIndex || variation.varIndex !== target.varIndex || variation.moveIndex !== target.moveIndex || current?.uci !== move.uci) return;
+                current.label = result;
+            } else {
+                current = game.moves[moveIndex];
+                if (variation || index !== moveIndex + 1 || current?.uci !== move.uci) return;
+                labels[moveIndex] = result;
+            }
+            renderMoves();
+            renderPanelSummary();
+            renderBoard();
+        };
+        if (cached) {
+            httpMetrics.classifyCacheHits++;
+            if (v === version) applyClassification(cached);
+            return;
+        }
+        if (classifyAbortController) { classifyAbortController.abort(); httpMetrics.abortedRequests++; }
+        const controller = new AbortController();
+        classifyAbortController = controller;
+        try {
+            const result = await api('classify', data, controller.signal);
+            if (!result.stale) classifyCache.set(key, result);
+            if (v !== version || result.stale) return;
+            applyClassification(result);
+        } catch (e) {
+            if (e?.name !== 'AbortError' && v === version) console.error('Variation classification error:', e);
+        } finally {
+            if (classifyAbortController === controller) classifyAbortController = null;
+        }
+    }
+
+    $('first').onclick = () => go(0);
+    $('last').onclick = () => go(game.moves.length);
+    $('prev').onclick = () => goLeft();
+    $('next').onclick = () => goRight();
+    $('return').onclick = () => go(variation ? variation.branchIndex : index);
+
+    async function refresh(options = {}) {
+        const transitionSource = options.source || 'programmatic', shouldAnimate = transitionSource !== 'drag';
+        const v = ++version, data = context(), previousSnap = snap; data.id = ++reqIdCounter; boardInteractions?.selection.clear({ render: false });
+        bestSummaryLocked = data.moves.length > 0;
+        if (analysisDebounceTimer) { clearTimeout(analysisDebounceTimer); analysisDebounceTimer = null; }
+        const targetLiveKey = analysisCacheKey(data.start, data.moves);
+        if (liveAbortController && activeLiveKey !== targetLiveKey) { liveAbortController.abort(); httpMetrics.abortedRequests++; }
+        if (positionAbortController) { positionAbortController.abort(); httpMetrics.abortedRequests++; }
+        if (preMoveAbortController) { preMoveAbortController.abort(); httpMetrics.abortedRequests++; }
+        if (classifyAbortController) { classifyAbortController.abort(); httpMetrics.abortedRequests++; }
+        $('evaluation').textContent = '…';
+        $('best').textContent = 'Best move: —';
+        $('pv').textContent = 'PV: —';
+        $('depth').textContent = 'depth=—';
+        setBestLineSummary(null);
+        renderPanelSummary();
+        $('counter').textContent = index + ' / ' + game.moves.length;
+        let varCount = variation ? game.variations[variation.branchIndex][variation.varIndex].length : 0;
+        $('mode').textContent = variation ? 'Varyasyon (' + varCount + ' hamle)' : 'Ana oyun';
+        $('return').hidden = !variation;
+
+        ['first', 'prev'].forEach(id => $(id).disabled = (!variation && index === 0) || (variation && variation.moveIndex === 0));
+        ['next', 'last'].forEach(id => $(id).disabled = (!variation && index === game.moves.length) || (variation && variation.moveIndex === varCount));
+        renderMoves();
+        try {
+            const posKey = positionCacheKey(data);
+            let s = positionCache.get(posKey);
+            if (s) {
+                httpMetrics.positionCacheHits++;
+            } else {
+                snap = null;
+                const posController = new AbortController();
+                positionAbortController = posController;
+                try {
+                    s = await api('position', data, posController.signal);
+                } finally {
+                    if (positionAbortController === posController) positionAbortController = null;
+                }
+                if (v !== version) return;
+                if (s.stale) return;
+                positionCache.set(posKey, s);
+            }
+            snap = s;
+            let movesChanged = false;
+            if (variation && snap.last_san) {
+                let vMoves = game.variations[variation.branchIndex][variation.varIndex];
+                let lastMove = vMoves[variation.moveIndex - 1];
+                if (lastMove && !lastMove.san) {
+                    lastMove.san = snap.last_san;
+                    movesChanged = true;
+                }
+            }
+            if (!variation && index > 0 && snap.last_san) {
+                const lastMove = game.moves[index - 1];
+                if (lastMove && !lastMove.san) {
+                    lastMove.san = snap.last_san;
+                    movesChanged = true;
+                }
+            }
+            if (!variation && index > 0 && !labels[index - 1] && snap.last_opening) {
+                labels[index - 1] = { label: 'Book', opening: snap.last_opening, loss: 0 };
+                movesChanged = true;
+            }
+            if (movesChanged) renderMoves();
+            renderPanelSummary();
+            let anims = [];
+            let soundMove = null, soundPosition = null, soundGivesCheck = false;
+            if (lastMoveHistory !== null) {
+                const curr = data.moves, prev = lastMoveHistory;
+                if (curr.length === prev.length + 1 && prev.every((m, i) => m === curr[i])) {
+                    const uci = curr[curr.length - 1], from = uci.slice(0, 2), to = uci.slice(2, 4);
+                    soundMove = uci; soundPosition = previousSnap;
+                    soundGivesCheck = Boolean(s.check || /[+#]$/.test(s.last_san || ''));
+                    if (shouldAnimate) anims.push({ from, to });
+                    const p = s.pieces[to];
+                    if (shouldAnimate && (p === 'K' || p === 'k') && Math.abs(from.charCodeAt(0) - to.charCodeAt(0)) === 2) { if (to === 'g1') anims.push({ from: 'h1', to: 'f1' }); else if (to === 'c1') anims.push({ from: 'a1', to: 'd1' }); else if (to === 'g8') anims.push({ from: 'h8', to: 'f8' }); else if (to === 'c8') anims.push({ from: 'd8', to: 'a8' }); }
+                } else if (prev.length === curr.length + 1 && curr.every((m, i) => m === prev[i])) {
+                    const uci = prev[prev.length - 1], from = uci.slice(0, 2), to = uci.slice(2, 4);
+                    soundMove = uci; soundPosition = s;
+                    if (shouldAnimate) anims.push({ from: to, to: from });
+                    const p = s.pieces[from];
+                    if (shouldAnimate && (p === 'K' || p === 'k') && Math.abs(from.charCodeAt(0) - to.charCodeAt(0)) === 2) { if (to === 'g1') anims.push({ from: 'f1', to: 'h1' }); else if (to === 'c1') anims.push({ from: 'd1', to: 'a1' }); else if (to === 'g8') anims.push({ from: 'f8', to: 'h8' }); else if (to === 'c8') anims.push({ from: 'd8', to: 'a8' }); }
+                }
+            }
+            lastMoveHistory = [...data.moves];
+            renderBoard();
+            boardInteractions.animation.play(anims, { source: transitionSource });
+            if (soundMove) playMoveSound(soundMove, soundPosition, soundGivesCheck);
+
+            const runAnalysis = () => {
+                if (v !== version) return;
+                startLiveAnalysis(data, v);
+                classifyCurrentVariation(data, v);
+                if (bestSummaryLocked) loadPreMoveBest(data, v);
+            };
+            const preKey = data.moves.length ? analysisCacheKey(data.start, data.moves.slice(0, -1)) : null;
+            const hasInstantLive = Boolean(liveResultCache.get(targetLiveKey));
+            const hasInstantPre = !bestSummaryLocked || Boolean(preMoveBestCache.get(preKey));
+            if (hasInstantLive && hasInstantPre) {
+                runAnalysis();
+            } else {
+                analysisDebounceTimer = setTimeout(() => {
+                    analysisDebounceTimer = null;
+                    runAnalysis();
+                }, 45);
+            }
+        } catch (e) {
+            if (e?.name === 'AbortError') return;
+            for (const sq in squareEls) { const el = squareEls[sq]; el.classList.remove('dragging'); el.classList.remove('drag-holding'); el.style.removeProperty('--drag-x'); el.style.removeProperty('--drag-y'); }
+            renderBoard();
+            if (v === version) { $('evaluation').textContent = '—'; setBestLineSummary(null, true); renderPanelSummary(); error(e); }
+        }
+    }
+    function go(i, options = {}) { index = Math.max(0, Math.min(i, game.moves.length)); variation = null; return refresh(options); }
+    function goVariation(branchIdx, varIdx, moveIdx, options = {}) { variation = { branchIndex: branchIdx, varIndex: varIdx, moveIndex: moveIdx }; return refresh(options); }
+    function goLeft() {
+        if (variation) {
+            if (variation.moveIndex > 0) {
+                variation.moveIndex--;
+                refresh();
+            } else {
+                variation = null;
+                refresh();
+            }
+        } else {
+            if (index > 0) go(index - 1);
+        }
+    }
+    function goRight() {
+        if (variation) {
+            let vMoves = game.variations[variation.branchIndex][variation.varIndex];
+            if (variation.moveIndex < vMoves.length) {
+                variation.moveIndex++;
+                refresh();
+            }
+        } else if (index < game.moves.length) {
+            go(index + 1);
+        }
+    }
+    function executeMove(from, to, { source = 'click' } = {}) {
+        if (!snap) return;
+        const legalMoves = snap.legal.filter(move => move.startsWith(from + to));
+        if (!legalMoves.length) return;
+        const move = legalMoves.find(move => move.length === 4 || move[4] === $('promotion').value) || legalMoves[0];
+        if (!variation) {
+            if (index < game.moves.length && game.moves[index].uci === move) return go(index + 1, { source });
+            if (index === game.moves.length) {
+                game.moves.push({
+                    uci: move,
+                    san: '',
+                    color: index % 2 === 0 ? 'w' : 'b',
+                    number: Math.floor(index / 2) + 1,
+                });
+                index++;
+                return refresh({ source });
+            }
+            if (!game.variations[index]) game.variations[index] = [];
+            const existingVarIdx = game.variations[index].findIndex(v => v[0].uci === move);
+            if (existingVarIdx >= 0) {
+                variation = { branchIndex: index, varIndex: existingVarIdx, moveIndex: 1 };
+            } else {
+                game.variations[index].push([{ uci: move, san: '' }]);
+                variation = { branchIndex: index, varIndex: game.variations[index].length - 1, moveIndex: 1 };
+            }
+        } else {
+            const variations = game.variations[variation.branchIndex];
+            const vMoves = variations[variation.varIndex];
+            if (variation.moveIndex < vMoves.length && vMoves[variation.moveIndex].uci === move) {
+                variation.moveIndex++;
+            } else if (variation.moveIndex < vMoves.length) {
+                const prefix = vMoves.slice(0, variation.moveIndex);
+                const existingVarIdx = variations.findIndex(line =>
+                    line.length > variation.moveIndex &&
+                    line.slice(0, variation.moveIndex).every((item, i) => item.uci === prefix[i].uci) &&
+                    line[variation.moveIndex].uci === move
+                );
+                if (existingVarIdx >= 0) {
+                    variation.varIndex = existingVarIdx;
+                    variation.moveIndex++;
+                } else {
+                    const fork = prefix.map(item => ({ ...item }));
+                    fork.push({ uci: move, san: '' });
+                    variations.push(fork);
+                    variation.varIndex = variations.length - 1;
+                    variation.moveIndex++;
+                }
+            } else {
+                vMoves.push({ uci: move, san: '' });
+                variation.moveIndex++;
+            }
+        }
+        return refresh({ source });
+    }
+    function play(square) {
+        boardInteractions?.selection.handleSquare(square);
+    }
+    boardInteractions = createBoardInteractions({
+        board: $('board'),
+        overlay: $('annotations'),
+        isFlipped: () => boardFlipped,
+        getSquares,
+        getPiece: square => snap?.pieces[square] || null,
+        getLegalMoves: () => snap?.legal || [],
+        canDrag: piece => Boolean(snap) && !((snap.turn === 'White' && piece === piece.toLowerCase()) || (snap.turn === 'Black' && piece === piece.toUpperCase())),
+        canDrop: (from, to) => Boolean(snap?.legal.some(move => move.startsWith(from + to))),
+        onDrop: (from, to) => executeMove(from, to, { source: 'drag' }),
+        onClickMove: (from, to) => executeMove(from, to, { source: 'click' }),
+        onSelectionChange: () => renderBoard(),
+    });
+    window.__boardInteractions = boardInteractions;
+    window.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const t = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '', a = (document.activeElement && document.activeElement.tagName) ? document.activeElement.tagName.toLowerCase() : ''; if (t === 'input' || t === 'textarea' || a === 'input' || a === 'textarea' || (e.target && e.target.isContentEditable) || (document.activeElement && document.activeElement.isContentEditable)) return; e.preventDefault(); if (e.key === 'ArrowLeft') goLeft(); else goRight(); } });
+    let gameAbortController = null, activeGameReqId = null;
+    function cancelActiveGameAnalysis({ notifyServer = true } = {}) {
+        const targetId = activeGameReqId;
+        const controller = gameAbortController;
+        activeGameReqId = null;
+        gameAbortController = null;
+        analysing = false;
+        $('game').disabled = !currentEngineStatus?.name;
+        if (controller) controller.abort();
+        if (notifyServer && targetId !== null) {
+            fetch('/api/game/cancel', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ targetId }),
+                keepalive: true,
+            }).catch(() => {});
+        }
+    }
+    $('game').onclick = async () => {
+        if (analysing || gameAbortController) {
+            cancelActiveGameAnalysis({ notifyServer: true });
+        }
+        const gv = gameVersion;
+        const reqId = ++reqIdCounter;
+        const controller = new AbortController();
+        activeGameReqId = reqId;
+        gameAbortController = controller;
+        analysing = true;
+        $('game').disabled = true;
+        $('error').textContent = '';
+        $('analysis-status').textContent = 'Analiz başlatılıyor…';
+        let completed = false, cancelled = false, failed = false;
+        const applyLabel = l => (l ? (typeof l === 'object' ? { ...l } : l) : null);
+        const handleEvent = p => {
+            if (!p || gv !== gameVersion || activeGameReqId !== reqId) {
+                controller.abort();
+                return;
+            }
+            if (p.type === 'progress') {
+                if (p.stage === 'positions') {
+                    $('analysis-status').textContent = `Konumlar taranıyor: ${p.completed} / ${p.total}`;
+                } else if (p.stage === 'classify') {
+                    $('analysis-status').textContent = `Rozetler hesaplanıyor: ${p.completed} / ${p.total}`;
+                } else if (p.stage === 'verify') {
+                    $('analysis-status').textContent = `Doğrulanıyor (dalga ${p.wave || 1}): ${p.completed} / ${p.total}`;
+                }
+            } else if (p.type === 'baseline') {
+                labels = (p.labels || []).map(applyLabel);
+                renderMoves();
+                renderPanelSummary();
+                renderBoard();
+                $('analysis-status').textContent = 'İlk rozetler hazır · doğrulama çalışıyor…';
+            } else if (p.type === 'updates') {
+                for (const item of (p.updates || [])) {
+                    if (Number.isInteger(item.index) && item.index >= 0) {
+                        labels[item.index] = applyLabel(item.label);
+                    }
+                }
+                renderMoves();
+                renderPanelSummary();
+                renderBoard();
+            } else if (p.type === 'complete') {
+                completed = true;
+                labels = (p.labels || []).map(applyLabel);
+                renderMoves();
+                renderPanelSummary();
+                renderBoard();
+                $('analysis-status').textContent = 'Analiz tamamlandı.';
+            } else if (p.type === 'cancelled') {
+                cancelled = true;
+            } else if (p.type === 'error') {
+                failed = true;
+                error(new Error(p.error || 'Analiz başarısız.'));
+                $('analysis-status').textContent = 'Analiz başarısız.';
+            }
+        };
+        try {
+            const res = await fetch('/api/game/stream', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pgn: loadedPgn, id: reqId }),
+                signal: controller.signal,
+            });
+            if (!res.ok) {
+                let message = `HTTP ${res.status}`;
+                try {
+                    const errBody = await res.json();
+                    if (errBody?.error) message = errBody.error;
+                } catch (_) {}
+                throw Error(message);
+            }
+            if (!res.body) throw Error('Analiz akışı başlatılamadı.');
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) {
+                    buffer += decoder.decode();
+                    break;
+                }
+                if (gv !== gameVersion || activeGameReqId !== reqId) {
+                    controller.abort();
+                    break;
+                }
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop();
+                for (const line of lines) {
+                    if (line.startsWith('data: ')) {
+                        handleEvent(JSON.parse(line.slice(6)));
+                    }
+                }
+            }
+            for (const line of buffer.split('\n')) {
+                if (line.startsWith('data: ')) {
+                    handleEvent(JSON.parse(line.slice(6)));
+                }
+            }
+            if (gv === gameVersion && activeGameReqId === reqId && !completed && !cancelled && !failed && !controller.signal.aborted) {
+                failed = true;
+                error(new Error('Analiz akışı tamamlanmadan kesildi.'));
+                $('analysis-status').textContent = 'Analiz akışı kesildi.';
+            }
+        } catch (e) {
+            if (e?.name !== 'AbortError' && gv === gameVersion) {
+                error(e);
+                $('analysis-status').textContent = 'Analiz başarısız.';
+            }
+        } finally {
+            if (gameAbortController === controller) gameAbortController = null;
+            if (activeGameReqId === reqId) {
+                activeGameReqId = null;
+                analysing = false;
+                $('game').disabled = !currentEngineStatus?.name;
+            }
+        }
+    };
+    $('file').addEventListener('change', async () => {
+        const file = $('file').files?.[0];
+        if (!file) return;
+        try {
+            $('pgn').value = await file.text();
+            $('error').textContent = '';
+        } catch (e) {
+            error(new Error(`PGN dosyası okunamadı: ${e.message || e}`));
+        }
+    });
+    $('load').onclick = async () => {
+        const pgn = $('pgn').value.trim();
+        if (!pgn) return;
+        $('error').textContent = '';
+        $('load').disabled = true;
+        try {
+            const parsed = await api('pgn', { pgn });
+            gameVersion++;
+            const loadedVersion = gameVersion;
+            cancelActiveGameAnalysis({ notifyServer: true });
+            clearAnalysisCaches({ includePositions: true });
+            loadedPgn = pgn;
+            game = parsed;
+            playerInfo = parsed.players || { white: { ...defaultPlayers.white }, black: { ...defaultPlayers.black } };
+            renderPlayerInfo();
+            game.variations = {};
+            index = 0;
+            variation = null;
+            labels = [];
+            lastMoveHistory = null;
+            $('analysis-status').textContent = 'Analiz edilmedi.';
+            refresh();
+            if (parsed.source === 'chess.com') loadChessComAvatars(loadedVersion);
+        } catch (e) {
+            error(e);
+        } finally {
+            $('load').disabled = false;
+        }
+    };
+    let changingEngine = false, currentEngineStatus = null;
+    const showEngineStatus = status => {
+        currentEngineStatus = status;
+        $('engine').textContent = status.name ? status.name + ' connected' : 'No engine connected';
+        $('game').disabled = !status.name || analysing;
+        const choices = $('engine-options');
+        choices.replaceChildren();
+        const engines = status.engines || [];
+        engines.forEach(engine => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'engine-choice';
+            button.textContent = engine.name;
+            button.disabled = changingEngine || !engine.available;
+            button.title = engine.available ? engine.name : engine.reason;
+            button.setAttribute('aria-pressed', String(engine.id === status.engineId));
+            button.onclick = () => selectEngine(engine.id);
+            choices.append(button);
+        });
+        const missing = engines.filter(engine => !engine.available);
+        $('engine-help').textContent = missing.length
+            ? `Missing engine files. Run install-engines.ps1. ${missing.map(engine => engine.name + ': ' + engine.reason).join(' ')}`
+            : 'Click an engine name to switch.';
+    };
+    const selectEngine = async engineId => {
+        if (changingEngine) return;
+        changingEngine = true;
+        cancelActiveGameAnalysis({ notifyServer: true });
+        if (currentEngineStatus) showEngineStatus(currentEngineStatus);
+        try {
+            await api('connect', { engineId });
+            localStorage.setItem('engineId', engineId);
+            showEngineStatus(await api('status'));
+            clearAnalysisCaches({ includePositions: false });
+            refresh();
+        } catch (e) {
+            error(e);
+            try { showEngineStatus(await api('status')); } catch (_) {}
+        } finally {
+            changingEngine = false;
+            if (currentEngineStatus) showEngineStatus(currentEngineStatus);
+        }
+    };
+    api('status').then(async status => {
+        const savedEngineId = localStorage.getItem('engineId');
+        let switched = false;
+        if (savedEngineId && savedEngineId !== status.engineId &&
+            (status.engines || []).some(engine => engine.id === savedEngineId && engine.available)) {
+            try {
+                await api('connect', { engineId: savedEngineId });
+                status = await api('status');
+                switched = true;
+            } catch (e) { error(e); }
+        }
+        if (status.engineId) localStorage.setItem('engineId', status.engineId);
+        showEngineStatus(status);
+        if (switched) clearAnalysisCaches({ includePositions: false });
+        refresh();
+    }).catch(e => { error(e); refresh(); });
+    const toolsShortcuts = [$('board-settings-button'), $('header-settings-button')], toolsPanel = $('tools-panel');
+    let activeToolsShortcut = toolsShortcuts[0];
+    const setToolsOpen = open => {
+        toolsPanel.hidden = !open;
+        toolsShortcuts.forEach(button => {
+            button.setAttribute('aria-expanded', String(open));
+            button.setAttribute('aria-label', open ? 'Ayarları kapat' : 'Ayarları aç');
+        });
+        if (open) toolsPanel.querySelector('.tools-content').scrollTop = 0;
+    };
+    toolsShortcuts.forEach(button => {
+        button.onclick = () => {
+            activeToolsShortcut = button;
+            setToolsOpen(toolsPanel.hidden);
+        };
+    });
+    const boardFlipButton = $('board-flip-button');
+    boardFlipButton.onclick = () => {
+        boardFlipped = !boardFlipped;
+        $('board-box').classList.toggle('flipped', boardFlipped);
+        document.querySelector('.board-stage').classList.toggle('flipped', boardFlipped);
+        renderBoard();
+        renderCoordinates();
+        boardFlipButton.setAttribute('aria-pressed', String(boardFlipped));
+        boardFlipButton.setAttribute('aria-label', boardFlipped
+            ? 'Tahtayı beyaz tarafından göster'
+            : 'Tahtayı siyah tarafından göster');
+        boardFlipButton.title = boardFlipped ? 'Beyaz tarafına çevir' : 'Siyah tarafına çevir';
+    };
+    window.addEventListener('keydown', event => { if (event.key === 'Escape' && !toolsPanel.hidden) { setToolsOpen(false); activeToolsShortcut.focus(); } });
+    renderClassificationLegend();
+    renderCoordinates();
+    renderPlayerInfo();
+
+</script>
+</body>
+
+</html>

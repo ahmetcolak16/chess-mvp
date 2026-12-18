@@ -1,0 +1,14 @@
+Wood textures from Poly Haven, by Jenelle van Heerden.
+License: CC0 1.0. Free to use, modify and redistribute, including commercially.
+https://polyhaven.com/license
+
+white-maple.jpg: White Maple Veneer, 1K Diffuse JPG
+https://polyhaven.com/a/white_maple_veneer
+https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/white_maple_veneer/white_maple_veneer_diff_1k.jpg
+
+walnut.jpg: Walnut Veneer, 1K Diffuse JPG
+https://polyhaven.com/a/walnut_veneer
+https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/walnut_veneer/walnut_veneer_diff_1k.jpg
+
+Original images are unmodified. Rotation and cropping are applied by CSS.
+

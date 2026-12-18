@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+.tools-venv/
+
+# Downloaded Stockfish engine binaries (installed via install-engines.ps1)
+/engines/.downloads/
+/engines/stockfish-19/stockfish.exe
+/engines/stockfish-19-lite/stockfish-19-lite-single.js
+/engines/stockfish-19-lite/stockfish-19-lite-single.wasm
+
+# Browser automation & local logs/outputs
+.playwright-cli/
+.playwright-mcp/
+node_modules/
+output/
+audit_reports/
+debug.log
+result.json
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

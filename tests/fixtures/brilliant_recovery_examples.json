@@ -1,0 +1,16 @@
+{
+  "source": "User screenshot: Rxa6+ regression. Expected project behavior, not a verified Chess.com label.",
+  "examples": [
+    {
+      "example": 11,
+      "san": "Rxa6+",
+      "uci": "a1a6",
+      "start": "k1r5/1p6/nP1B4/5p1q/8/6P1/5P2/R4BK1 w - - 0 8",
+      "fen": "k1r5/1p6/nP1B4/5p1q/8/6P1/5P2/R4BK1 w - - 0 8",
+      "history": [],
+      "labelEvidence": "User screenshot; desired project Brilliant regression",
+      "expectedRawNetSacrifice": 80,
+      "expectedAdjustedNetSacrifice": 180
+    }
+  ]
+}
