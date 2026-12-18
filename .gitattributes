@@ -1,0 +1,14 @@
+# Preserve exact upstream byte content for SHA-256-verified ECO datasets and precompiled index
+data/eco/*.tsv -text
+data/eco/book_index.json -text
+
+# Preserve exact upstream SVG bytes for SHA-256-verified Lichess Cburnett pieces
+pieces/cburnett/*.svg -text
+
+# Preserve exact upstream GPL text verified by install-engines.ps1
+engines/LICENSE-Stockfish.txt -text
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.mp3 binary

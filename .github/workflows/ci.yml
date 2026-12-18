@@ -180,55 +180,16 @@ jobs:
           playwright-cli install-browser chromium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Start server and wait until ready
-        timeout-minutes: 2
+      - name: Start server and run 6 Playwright browser regression suites
+        timeout-minutes: 12
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}\ms-playwright
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path 'ci-logs' | Out-Null
           $stdoutLog = Join-Path (Get-Location) 'ci-logs/server.stdout.log'
           $stderrLog = Join-Path (Get-Location) 'ci-logs/server.stderr.log'
           $pidFile = Join-Path (Get-Location) 'ci-logs/server.pid'
-          $proc = Start-Process -FilePath 'python' -ArgumentList 'app.py' `
-            -WorkingDirectory (Get-Location) `
-            -RedirectStandardOutput $stdoutLog `
-            -RedirectStandardError $stderrLog `
-            -NoNewWindow -PassThru
-          Set-Content -LiteralPath $pidFile -Value $proc.Id -Encoding ASCII
-
-          $deadline = (Get-Date).AddSeconds(60)
-          $ready = $false
-          while ((Get-Date) -lt $deadline) {
-            $proc.Refresh()
-            if ($proc.HasExited) {
-              Write-Host 'Server exited prematurely. Logs:'
-              if (Test-Path $stdoutLog) { Get-Content $stdoutLog }
-              if (Test-Path $stderrLog) { Get-Content $stderrLog }
-              throw "app.py exited early with code $($proc.ExitCode)."
-            }
-            try {
-              $resp = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/status' -TimeoutSec 2
-              if ($resp -and $resp.engineId) {
-                Write-Host "Server ready (PID $($proc.Id), engine=$($resp.engineId), name=$($resp.name))."
-                $ready = $true
-                break
-              }
-            } catch {
-              Start-Sleep -Milliseconds 500
-            }
-          }
-          if (-not $ready) {
-            Write-Host 'Timed out waiting for server. Logs:'
-            if (Test-Path $stdoutLog) { Get-Content $stdoutLog }
-            if (Test-Path $stderrLog) { Get-Content $stderrLog }
-            throw 'Server did not become ready on http://127.0.0.1:8765/api/status within 60 seconds.'
-          }
-
-      - name: Run 6 Playwright browser regression suites
-        timeout-minutes: 10
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}\ms-playwright
-        run: |
-          $ErrorActionPreference = 'Stop'
           $session = 'chess-ci'
           $suites = @(
             'tests/playwright/http-cache-optimization-regression.js',
@@ -238,41 +199,115 @@ jobs:
             'tests/playwright/engine-scheduling-regression.js',
             'tests/playwright/right-panel-regression.js'
           )
+
+          function Write-ServerLogs {
+            Write-Host '--- server.stdout.log ---'
+            if (Test-Path -LiteralPath $stdoutLog) { Get-Content -LiteralPath $stdoutLog }
+            Write-Host '--- server.stderr.log ---'
+            if (Test-Path -LiteralPath $stderrLog) { Get-Content -LiteralPath $stderrLog }
+          }
+
+          $proc = Start-Process -FilePath 'python' -ArgumentList 'app.py' `
+            -WorkingDirectory (Get-Location) `
+            -RedirectStandardOutput $stdoutLog `
+            -RedirectStandardError $stderrLog `
+            -NoNewWindow -PassThru
+          Set-Content -LiteralPath $pidFile -Value $proc.Id -Encoding ASCII
+
           $failed = $false
           try {
-            playwright-cli "-s=$session" open 'http://127.0.0.1:8765' | Tee-Object -FilePath 'ci-logs/playwright-open.log'
-            if ($LASTEXITCODE -ne 0) { throw 'Failed to open browser session.' }
+            $deadline = (Get-Date).AddSeconds(60)
+            $ready = $false
+            while ((Get-Date) -lt $deadline) {
+              $proc.Refresh()
+              if ($proc.HasExited) {
+                $failed = $true
+                Write-Host "Server exited prematurely with exit code $($proc.ExitCode)."
+                Write-ServerLogs
+                throw "app.py exited early with code $($proc.ExitCode)."
+              }
+              try {
+                $resp = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/status' -TimeoutSec 2
+                if ($resp -and $resp.engineId) {
+                  Write-Host "Server ready (PID $($proc.Id), engine=$($resp.engineId), name=$($resp.name))."
+                  $ready = $true
+                  break
+                }
+              } catch {
+                Start-Sleep -Milliseconds 500
+              }
+            }
+            if (-not $ready) {
+              $failed = $true
+              Write-Host 'Timed out waiting for server readiness.'
+              Write-ServerLogs
+              throw 'Server did not become ready on http://127.0.0.1:8765/api/status within 60 seconds.'
+            }
+
+            $ErrorActionPreference = 'Continue'
+            $openOut = @(playwright-cli "-s=$session" open 'http://127.0.0.1:8765' 2>&1)
+            $openExit = $LASTEXITCODE
+            $ErrorActionPreference = 'Stop'
+            $openOut | ForEach-Object { "$_" } | Tee-Object -FilePath 'ci-logs/playwright-open.log'
+            if ($openExit -ne 0 -or ($openOut -match '### Error')) {
+              $failed = $true
+              $proc.Refresh()
+              Write-Host "Failed to open browser session (exit=$openExit, serverExited=$($proc.HasExited))."
+              Write-ServerLogs
+              throw "Failed to open browser session (exit code $openExit)."
+            }
+
             foreach ($suite in $suites) {
+              $proc.Refresh()
+              if ($proc.HasExited) {
+                $failed = $true
+                Write-Host "Server crashed before $suite (exit code $($proc.ExitCode))."
+                Write-ServerLogs
+                throw "Server exited unexpectedly with code $($proc.ExitCode) before $suite."
+              }
               $logName = [System.IO.Path]::GetFileNameWithoutExtension($suite) + '.log'
               $logPath = Join-Path 'ci-logs' $logName
               Write-Host "=== Running $suite ==="
-              playwright-cli "-s=$session" reload | Out-Null
-              if ($LASTEXITCODE -ne 0) { throw "Failed to reload before $suite" }
+              $ErrorActionPreference = 'Continue'
+              $reloadOut = @(playwright-cli "-s=$session" reload 2>&1)
+              $reloadExit = $LASTEXITCODE
+              $ErrorActionPreference = 'Stop'
+              if ($reloadExit -ne 0 -or ($reloadOut -match '### Error')) {
+                $failed = $true
+                $reloadOut | ForEach-Object { "$_" }
+                Write-ServerLogs
+                throw "Failed to reload before $suite (exit code $reloadExit)."
+              }
               $ErrorActionPreference = 'Continue'
               $output = @(playwright-cli "-s=$session" run-code --filename $suite 2>&1)
               $exitCode = $LASTEXITCODE
               $ErrorActionPreference = 'Stop'
               $output | ForEach-Object { "$_" } | Tee-Object -FilePath $logPath
-              if ($exitCode -ne 0) {
+              if ($exitCode -ne 0 -or ($output -match '### Error')) {
                 $failed = $true
                 $consoleLog = Join-Path 'ci-logs' ([System.IO.Path]::GetFileNameWithoutExtension($suite) + '-console.log')
                 $ErrorActionPreference = 'Continue'
                 playwright-cli "-s=$session" console error 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $consoleLog
                 $ErrorActionPreference = 'Stop'
+                Write-ServerLogs
                 throw "Playwright regression suite failed: $suite (exit code $exitCode)"
-              }
-              if ($output -match '### Error') {
-                $failed = $true
-                $consoleLog = Join-Path 'ci-logs' ([System.IO.Path]::GetFileNameWithoutExtension($suite) + '-console.log')
-                $ErrorActionPreference = 'Continue'
-                playwright-cli "-s=$session" console error 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $consoleLog
-                $ErrorActionPreference = 'Stop'
-                throw "Playwright regression suite reported an error: $suite"
               }
             }
           }
           finally {
+            $ErrorActionPreference = 'Continue'
             playwright-cli "-s=$session" close 2>&1 | Out-Null
+            playwright-cli kill-all 2>&1 | Out-Null
+            if ($proc -and -not $proc.HasExited) {
+              & "$env:SystemRoot\System32\taskkill.exe" /PID $proc.Id /T /F 2>&1 | Out-Null
+              Write-Host "Stopped server process tree (PID $($proc.Id))."
+            }
+            .\stop-servers.ps1
+            $lingering = Get-Process -Name 'stockfish*' -ErrorAction SilentlyContinue
+            if ($lingering) {
+              $lingering | Stop-Process -Force -ErrorAction SilentlyContinue
+              Write-Host "Stopped $($lingering.Count) lingering stockfish process(es)."
+            }
             if ($failed) {
               Write-Host 'Playwright run failed; diagnostic logs saved to ci-logs/.'
             }
