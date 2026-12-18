@@ -85,8 +85,6 @@ jobs:
     name: Engines UCI & Playwright regressions (Windows)
     runs-on: windows-latest
     timeout-minutes: 25
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}\ms-playwright
     defaults:
       run:
         shell: powershell
@@ -172,6 +170,8 @@ jobs:
 
       - name: Install pinned Playwright CLI and Chromium
         timeout-minutes: 10
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}\ms-playwright
         run: |
           $ErrorActionPreference = 'Stop'
           npm install --global "@playwright/cli@$env:PLAYWRIGHT_CLI_VERSION"
@@ -225,6 +225,8 @@ jobs:
 
       - name: Run 6 Playwright browser regression suites
         timeout-minutes: 10
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}\ms-playwright
         run: |
           $ErrorActionPreference = 'Stop'
           $session = 'chess-ci'
