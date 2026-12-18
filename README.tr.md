@@ -1,5 +1,7 @@
 # chess-mvp — Yerel Stockfish Satranç Analiz Platformu
 
+[![CI](https://github.com/ahmetcolak16/chess-mvp/actions/workflows/ci.yml/badge.svg)](https://github.com/ahmetcolak16/chess-mvp/actions/workflows/ci.yml)
+
 **Türkçe** | [English](README.md)
 
 **chess-mvp**, yerel olarak çalışan **Stockfish 19** (native) ve **Stockfish 19 Lite** (Node.js WASM) destekli, tarayıcı tabanlı bir satranç analiz platformudur. Bulut kuyruğu, hesap veya abonelik gerektirmeden tamamen kendi bilgisayarınızda çalışır; gerçek zamanlı çoklu-PV motor değerlendirmesi, deterministik ECO açılış tanıma, etkileşimli varyant incelemesi ve **Brilliant** ile **Great** dahil 10 kategorilik projeye özgü hamle sınıflandırma sistemi sunar.
@@ -13,7 +15,8 @@
 ## Hızlı Kurulum
 
 ### Sistem Gereksinimleri ve Desteklenen İşletim Sistemleri
-- **Doğrulanmış İşletim Sistemi:** Windows 10 / 11 (64-bit). *(Linux ve macOS henüz doğrulanmamıştır; `install-engines.ps1` bir Windows PowerShell scriptidir.)*
+
+- **Doğrulanmış İşletim Sistemi:** Windows 10 / 11 (64-bit). _(Linux ve macOS henüz doğrulanmamıştır; `install-engines.ps1` bir Windows PowerShell scriptidir.)_
 - **Python:** **Python 3.11+** önerilir (`Python 3.14.3` ile doğrulandı; çalışma zamanı `app.py` + `chess==1.11.2` en az Python `3.8+`, test ve geliştirme paketi `requirements-dev.txt` Python `3.11+` gerektirir).
 - **Node.js (isteğe bağlı):** Yalnızca **Stockfish 19 Lite** (WASM) motorunu kullanmak için gereklidir.
 - **İlk Kurulumda İnternet Bağlantısı:** Çalışma zamanı Python bağımlılıklarının ve resmi Stockfish motorlarının indirilmesi için tek seferlik internet bağlantısı gerekir (~90 MB ilk çalışma zamanı indirmesi; `requirements-dev.txt` içindeki geliştirme bağımlılıkları ek indirme gerektirebilir).
@@ -101,16 +104,16 @@ Hamle sınıflandırması, projeye özgü beklenen puan lojistik modeli (`ep-log
 
 Ölçümler farklı optimizasyon aşamalarında **Intel Core i5-12450H (8 çekirdek / 12 mantıksal), 7,73 GB RAM, Windows 11 64-bit, Python 3.14.3, Node.js v22.22.1** donanımında **Stockfish 19** (`W=3, T=2, Hash=128 MB`) ve **Stockfish 19 Lite** (`W=3, Hash=64 MB`) ayarlarıyla alınmıştır. Sonuçlar farklı donanımlarda değişiklik gösterebilir.
 
-| Optimizasyon Alanı | Önce | Sonra | Değişim / Not |
-|---|---:|---:|---|
-| **ECO İndeks Yükleme** (`load_book_moves`) | 3.189,6 ms | **18,8–61,2 ms** | ~52–170× hızlı (`book_index.json`, 5.478 pozisyon) |
-| **Arayüz Hamle Geçişi (50 soğuk / 50 sıcak)** | 92,1 / 98,5 ms | **52,9 / 47,8 ms** | -%42,5 / -%51,5 görsel gecikme; analizli sıcak dönüş = **0 HTTP POST** |
-| **Hamle Başına HTTP POST (soğuk / sıcak seri)** | 3,96 / 4,00 | **1,34 / 0,72** | -%66,2 / -%82,0; çift `/api/live` = **0** |
-| **Sıcak 80-Ply Tekrar Analizi (SF19 / Lite)** | 1.410 / 3.750 ms | **58,9 / 50,3 ms** | **24× / 75× hızlı**, **0** Stockfish çağrısı |
-| **Soğuk 80-Ply Motor Çağrısı (SF19 / Lite, 5× ort.)** | 223,0 / 222,8 | **192,2 / 193,4** | -%13,8 / -%13,2 çağrı (-%9,4 / -%7,5 düğüm), kritik fikstürlerde gerileme yok |
-| **Boşta RAM — Stockfish 19 (WS / Private)** | 1.257 / 829 MB (4 süreç) | **426 / 230 MB (1 süreç)** | **-%66,1 WS / -%72,2 Private**; hazır olma `1.820 → 506 ms` |
-| **Motor Değişimi Pik RAM (`SF19 → Lite`)** | 1.657 / 1.160 MB (7 süreç) | **188 / 196 MB (1 süreç)** | **-%88,6 WS / -%83,1 Private** |
-| **Aktif 80-Ply Tam Oyun Pik RAM (SF19)** | 1.394 / 850 MB | 1.425 / 854 MB | Hız ve kalite için `W=3, T=2, Hash=128 MB` bilinçli korundu |
+| Optimizasyon Alanı                                    |                       Önce |                      Sonra | Değişim / Not                                                                 |
+| ----------------------------------------------------- | -------------------------: | -------------------------: | ----------------------------------------------------------------------------- |
+| **ECO İndeks Yükleme** (`load_book_moves`)            |                 3.189,6 ms |           **18,8–61,2 ms** | ~52–170× hızlı (`book_index.json`, 5.478 pozisyon)                            |
+| **Arayüz Hamle Geçişi (50 soğuk / 50 sıcak)**         |             92,1 / 98,5 ms |         **52,9 / 47,8 ms** | -%42,5 / -%51,5 görsel gecikme; analizli sıcak dönüş = **0 HTTP POST**        |
+| **Hamle Başına HTTP POST (soğuk / sıcak seri)**       |                3,96 / 4,00 |            **1,34 / 0,72** | -%66,2 / -%82,0; çift `/api/live` = **0**                                     |
+| **Sıcak 80-Ply Tekrar Analizi (SF19 / Lite)**         |           1.410 / 3.750 ms |         **58,9 / 50,3 ms** | **24× / 75× hızlı**, **0** Stockfish çağrısı                                  |
+| **Soğuk 80-Ply Motor Çağrısı (SF19 / Lite, 5× ort.)** |              223,0 / 222,8 |          **192,2 / 193,4** | -%13,8 / -%13,2 çağrı (-%9,4 / -%7,5 düğüm), kritik fikstürlerde gerileme yok |
+| **Boşta RAM — Stockfish 19 (WS / Private)**           |   1.257 / 829 MB (4 süreç) | **426 / 230 MB (1 süreç)** | **-%66,1 WS / -%72,2 Private**; hazır olma `1.820 → 506 ms`                   |
+| **Motor Değişimi Pik RAM (`SF19 → Lite`)**            | 1.657 / 1.160 MB (7 süreç) | **188 / 196 MB (1 süreç)** | **-%88,6 WS / -%83,1 Private**                                                |
+| **Aktif 80-Ply Tam Oyun Pik RAM (SF19)**              |             1.394 / 850 MB |             1.425 / 854 MB | Hız ve kalite için `W=3, T=2, Hash=128 MB` bilinçli korundu                   |
 
 Ayrıntılı tablolar ve metodoloji için bkz. [docs/performance.md](docs/performance.md) ve [FINAL_PERFORMANCE_VALIDATION.md](FINAL_PERFORMANCE_VALIDATION.md).
 

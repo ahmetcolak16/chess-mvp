@@ -1,5 +1,7 @@
 # chess-mvp — Local Stockfish Chess Analysis Platform
 
+[![CI](https://github.com/ahmetcolak16/chess-mvp/actions/workflows/ci.yml/badge.svg)](https://github.com/ahmetcolak16/chess-mvp/actions/workflows/ci.yml)
+
 [Türkçe](README.tr.md) | **English**
 
 **chess-mvp** is a local, browser-based chess analysis platform powered by **Stockfish 19** (native) and **Stockfish 19 Lite** (Node.js WASM). It runs entirely on your machine without cloud queues, accounts, or subscriptions, combining real-time multi-PV engine evaluation, deterministic ECO opening recognition, interactive variation analysis, and a custom multi-stage move classification system including **Brilliant** and **Great** moves.
@@ -13,7 +15,8 @@
 ## Quick Installation
 
 ### Requirements & Platform Support
-- **Verified OS:** Windows 10 / 11 (64-bit). *(Linux and macOS are not yet verified; `install-engines.ps1` is a Windows PowerShell script.)*
+
+- **Verified OS:** Windows 10 / 11 (64-bit). _(Linux and macOS are not yet verified; `install-engines.ps1` is a Windows PowerShell script.)_
 - **Python:** Python **3.11+** recommended (tested on Python `3.14.3`; runtime `app.py` + `chess==1.11.2` requires Python `3.8+`, development/test suite `requirements-dev.txt` requires Python `3.11+`).
 - **Node.js (optional):** Required only if you want to run **Stockfish 19 Lite** (WASM).
 - **Initial Setup Internet Access:** Required once to download runtime Python dependencies and the official Stockfish binaries (~90 MB initial runtime download; development dependencies in `requirements-dev.txt` require additional downloads).
@@ -101,16 +104,16 @@ Move classification uses a **project-specific** expected-points logistic model (
 
 Measurements were collected across separate stage-specific benchmarks on **Intel Core i5-12450H (8C/12T), 7.73 GB RAM, Windows 11 64-bit, Python 3.14.3, Node.js v22.22.1** using **Stockfish 19** (`W=3, T=2, Hash=128 MB`) and **Stockfish 19 Lite** (`W=3, Hash=64 MB`). Results will vary on different hardware.
 
-| Optimization Area | Before | After | Change / Note |
-|---|---:|---:|---|
-| **ECO Index Loading** (`load_book_moves`) | 3,189.6 ms | **18.8–61.2 ms** | ~52–170× faster (`book_index.json`, 5,478 positions) |
-| **UI Move Transition (50 cold / 50 warm)** | 92.1 / 98.5 ms | **52.9 / 47.8 ms** | -42.5% / -51.5% visual latency; warm analyzed revisit = **0 HTTP POSTs** |
-| **HTTP POSTs per Move (cold / warm rapid)** | 3.96 / 4.00 | **1.34 / 0.72** | -66.2% / -82.0%; duplicate `/api/live` = **0** |
-| **Warm 80-Ply Re-Analysis (SF19 / Lite)** | 1,410 / 3,750 ms | **58.9 / 50.3 ms** | **24× / 75× faster**, **0** Stockfish calls |
-| **Cold 80-Ply Engine Calls (SF19 / Lite, 5× avg)** | 223.0 / 222.8 | **192.2 / 193.4** | -13.8% / -13.2% calls (-9.4% / -7.5% nodes), no regression on critical fixtures |
-| **Idle RAM — Stockfish 19 (WS / Private)** | 1,257 / 829 MB (4 procs) | **426 / 230 MB (1 proc)** | **-66.1% WS / -72.2% Private**; connect `1,820 → 506 ms` |
-| **Engine Switch Peak (`SF19 → Lite`)** | 1,657 / 1,160 MB (7 procs) | **188 / 196 MB (1 proc)** | **-88.6% WS / -83.1% Private** |
-| **Active 80-Ply Full-Game Peak (SF19)** | 1,394 / 850 MB | 1,425 / 854 MB | Intentionally preserved (`W=3, T=2, Hash=128 MB` kept for speed) |
+| Optimization Area                                  |                     Before |                     After | Change / Note                                                                   |
+| -------------------------------------------------- | -------------------------: | ------------------------: | ------------------------------------------------------------------------------- |
+| **ECO Index Loading** (`load_book_moves`)          |                 3,189.6 ms |          **18.8–61.2 ms** | ~52–170× faster (`book_index.json`, 5,478 positions)                            |
+| **UI Move Transition (50 cold / 50 warm)**         |             92.1 / 98.5 ms |        **52.9 / 47.8 ms** | -42.5% / -51.5% visual latency; warm analyzed revisit = **0 HTTP POSTs**        |
+| **HTTP POSTs per Move (cold / warm rapid)**        |                3.96 / 4.00 |           **1.34 / 0.72** | -66.2% / -82.0%; duplicate `/api/live` = **0**                                  |
+| **Warm 80-Ply Re-Analysis (SF19 / Lite)**          |           1,410 / 3,750 ms |        **58.9 / 50.3 ms** | **24× / 75× faster**, **0** Stockfish calls                                     |
+| **Cold 80-Ply Engine Calls (SF19 / Lite, 5× avg)** |              223.0 / 222.8 |         **192.2 / 193.4** | -13.8% / -13.2% calls (-9.4% / -7.5% nodes), no regression on critical fixtures |
+| **Idle RAM — Stockfish 19 (WS / Private)**         |   1,257 / 829 MB (4 procs) | **426 / 230 MB (1 proc)** | **-66.1% WS / -72.2% Private**; connect `1,820 → 506 ms`                        |
+| **Engine Switch Peak (`SF19 → Lite`)**             | 1,657 / 1,160 MB (7 procs) | **188 / 196 MB (1 proc)** | **-88.6% WS / -83.1% Private**                                                  |
+| **Active 80-Ply Full-Game Peak (SF19)**            |             1,394 / 850 MB |            1,425 / 854 MB | Intentionally preserved (`W=3, T=2, Hash=128 MB` kept for speed)                |
 
 See [docs/performance.md](docs/performance.md) and [FINAL_PERFORMANCE_VALIDATION.md](FINAL_PERFORMANCE_VALIDATION.md) for full stage tables and methodology.
 
